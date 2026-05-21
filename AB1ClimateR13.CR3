@@ -1,0 +1,599 @@
+' Project: AB1 Site Climate Monitoring System
+' Authors: Yao & Andy
+' Date: 2025/01/30
+' Description:
+' This program is designed for the AB1 climate station
+' Hardware Details:
+' - CR3000 Data Logger: Central controller for data collection and processing
+' - AM16/32 Multiplexer: Enables connection to a range of sensors including CS616 and CS615
+' - AM25T Multiplexer: Supports soil temperature and heat flux sensors with differential voltage measurements
+'
+'Declare Variables and Units
+Dim LCount
+Dim LCount_2
+Dim LCount_3
+Dim LCount_4
+Dim LCount_5
+Dim LCount_6
+Dim LCount_7
+Dim LCount_8
+Dim SDIOut (2)
+Public BattV
+Public PTemp_C
+Public VW
+Public PA_uS
+Public VW_2
+Public PA_uS_2
+Public VW_3
+Public PA_uS_3
+Public VW_4
+Public PA_uS_4
+Public VW_5
+Public PA_uS_5
+Public VW_6
+Public PA_uS_6
+Public VW_7
+Public PA_uS_7
+Public VW_8
+Public PA_uS_8
+Public Empty
+Public SoilG_1
+Public Empty_10
+Public SoilG_2
+Public Empty_11
+Public SoilG_3
+Public Empty_12
+Public SoilG_4
+Public Empty_13
+Public SoilG_5
+Public RTempC
+Public MP_1,MP_2,MP_3,MP_4
+Public Temp_Teros_1,Temp_Teros_2,Temp_Teros_3,Temp_Teros_4
+Public T_apog_body     ' Body thermocouple (Type K, DIFF 13)
+Public T_apog_ATT      ' Target thermocouple (Type K, DIFF 11)
+Public T_apog_CTT      ' Corrected target temperature
+Public PSB_1, HSB_1, KSB_1
+Public Sen_EC_1
+Public PanelT 
+Public Batt_Volt
+Public WS_ms
+Public WindDir
+Public WS_ms_S_WVT
+Public WindDir_D1_WVT
+Public WindDir_SD1_WVT
+'Public AM25T_RefTemp
+Public Temp_C(8)
+Public CM3Up
+Public CM3Dn
+Public CG3Up
+Public CG3Dn
+Public CNR1TC
+Public CNR1TK
+Public NetRs
+Public NetRl
+Public Albedo
+Public UpTot
+Public DnTot
+Public NetTot
+Public CG3UpCo
+Public CG3DnCo
+Public PAR_Den
+'Public PAR_Tot
+Public PAR_Den_2
+'Public PAR_Tot_2
+Public AirTC
+Public RH
+Public Rain_mm
+Public Barom_Press_kPa
+Public Barom_Press_mB
+'Public ScanCount
+Units BattV=Volts
+Units PTemp_C=Deg C
+Units PA_uS=uSec
+Units PA_uS_2=uSec
+Units PA_uS_3=uSec
+Units PA_uS_4=uSec
+Units PA_uS_5=uSec
+Units PA_uS_6=uSec
+Units PA_uS_7=uSec
+Units PA_uS_8=uSec
+Units SoilG_1=W m-2
+Units SoilG_2=W m-2
+Units SoilG_3=W m-2
+Units SoilG_4=W m-2
+Units SoilG_5=W m-2
+Units RTempC=Deg C
+Units Temp_C=Deg C
+Units MP_1=kPa
+Units MP_2=kPa
+Units MP_3=kPa
+Units MP_4=kPa
+Units Temp_Teros_1=Deg C
+Units Temp_Teros_2=Deg C
+Units Temp_Teros_3=Deg C
+Units Temp_Teros_4=Deg C
+Units Batt_Volt = Volts
+Units WindDir = Degrees
+Units WS_ms = m/s
+'Units AM25T_RefTemp = Deg C
+Units CM3Up=W/m^2
+Units CM3Dn=W/m^2
+Units CG3Up=W/m^2
+Units CG3Dn=W/m^2
+Units CNR1TC=Deg C
+Units CNR1TK=K
+Units NetRs=W/m^2
+Units NetRl=W/m^2
+'Units Albedo=W/m^2
+Units UpTot=W/m^2
+Units DnTot=W/m^2
+Units NetTot=W/m^2
+Units CG3UpCo=W/m^2
+Units CG3DnCo=W/m^2
+Units PAR_Den=umol/s/m^2
+'Units PAR_Tot=mmol/m^2
+Units PAR_Den_2=umol/s/m^2
+'Units PAR_Tot_2=mmol/m^2
+Units AirTC=Deg C
+Units RH=%
+Units Rain_mm=mm
+Units Barom_Press_kPa = kPa
+Units Barom_Press_mB = mB
+'Declare Constants
+Const PSB_C_1 = 49.9092
+Const PSB_C_2 = 0.59237
+Const PSB_C_3 = 0.0058
+
+Const HSB_C_1 = 4.2828
+Const HSB_C_2 = 0.4248
+Const HSB_C_3 = 0.00077
+
+Const KSB_C_1 = 52.0705
+Const KSB_C_2 = 5.3816
+Const KSB_C_3 = 0.387
+
+Const Sen_C_all = 0.25
+'=================================================================
+' Variance Bowen Ratio project (VORTEX)
+'=================================================================
+'esat (saturation vapor pressure) 		
+'ea   (actual vapor pressure) 
+'q    (specific humidity) 
+'qsat (saturation specific humidity)
+'q and qsat are unitless (kg water / kg air)
+'
+Public esat, ea, q, qsat
+Units esat=Pa
+Units ea=Pa
+'
+'Define Data Tables
+DataTable(HalfhourT1,True,-1)
+	DataInterval(0,30,Min,0)
+	Average(1,CM3Up,IEEE4,False)
+	FieldNames("Rs_in")
+	Average(1,CM3Dn,IEEE4,False)
+	FieldNames("Rs_out")
+	Average(1,CG3UpCo,IEEE4,False)
+	FieldNames("Rl_in")
+	Average(1,CG3DnCo,IEEE4,False)
+	FieldNames("Rl_out")
+	Average(1,NetRs,IEEE4,False)
+	FieldNames("NetRs")
+	Average(1,NetRl,IEEE4,False)
+	FieldNames("NetRl")
+	Average(1,NetTot,IEEE4,False)
+	FieldNames("Rn")
+	Average(1,PAR_Den,IEEE4,False)
+	FieldNames("PAR_in")
+	Average(1,PAR_Den_2,IEEE4,False)
+	FieldNames("PAR_out")
+	Average(1,AirTC,IEEE4,False)
+	FieldNames("T_air")
+	Minimum(1,AirTC,IEEE4,False,False)
+	FieldNames("T_air_min")
+	Maximum(1,AirTC,IEEE4,False,False)
+	FieldNames("T_air_max")
+	Average(1,RH,IEEE4,False)
+	FieldNames("RH_air")
+	Minimum(1,RH,IEEE4,False,False)
+	Maximum(1,RH,IEEE4,False,False)
+	Totalize(1,Rain_mm,IEEE4,False)
+	FieldNames("Precipitation")
+	'Wind stats
+Average(1,WS_ms,IEEE4,False)
+FieldNames("WS_ms")
+StdDev(1,WS_ms,IEEE4,False)
+FieldNames("WS_sd")
+Average(1,WindDir,IEEE4,False)
+FieldNames("WindDir")
+Average(1,WindDir_D1_WVT,IEEE4,False)
+FieldNames("WindDir_vect")
+StdDev(1,WindDir_SD1_WVT,IEEE4,False)
+FieldNames("WindDir_sd_vect")
+WindVector (1,WS_ms,WindDir,IEEE4,False,0,0,0)
+	Average(1,VW,IEEE4,False)
+	FieldNames("VWC_soil_1")
+	Average(1,VW_2,IEEE4,False)
+	FieldNames("VWC_soil_2")
+	Average(1,VW_3,IEEE4,False)
+	FieldNames("VWC_soil_3")
+	Average(1,VW_4,IEEE4,False)
+	FieldNames("VWC_soil_4")
+	Average(1,VW_5,IEEE4,False)
+	FieldNames("VWC_soil_5")
+	Average(1,VW_6,IEEE4,False)
+	FieldNames("VWC_soil_6")
+	Average(1,VW_7,IEEE4,False)
+	FieldNames("VWC_soil_7")
+	Average(1,VW_8,IEEE4,False)
+	FieldNames("VWC_soil_8")
+	Average(1,SoilG_1,IEEE4,False)
+	FieldNames("SHF_1")
+	Average(1,SoilG_2,IEEE4,False)
+	FieldNames("SHF_2")
+	Average(1,SoilG_3,IEEE4,False)
+	FieldNames("SHF_3")
+	Average(1,SoilG_4,IEEE4,False)
+	FieldNames("SHF_4")
+	Average(1,SoilG_5,IEEE4,False)
+	FieldNames("SHF_5")
+	Average(1,Temp_C(1),IEEE4,False)
+	FieldNames("T_soil_1")
+	Average(1,Temp_C(2),IEEE4,False)
+	FieldNames("T_soil_2")
+	Average(1,Temp_C(3),IEEE4,False)
+	FieldNames("T_soil_3")
+	Average(1,Temp_C(4),IEEE4,False)
+	FieldNames("T_soil_4")
+	FieldNames("T_soil_6")
+	Average(1,Temp_C(7),IEEE4,False)
+	FieldNames("T_soil_7")
+	Average(1,Temp_C(8),IEEE4,False)
+	FieldNames("T_soil_8")
+ 	Average(1, PTemp_C, IEEE4, False)
+  	Average(1, BattV, IEEE4, False)
+  		Sample(1,MP_1,IEEE4,False)
+FieldNames("MP_1")
+Sample(1,MP_2,IEEE4,False)
+FieldNames("MP_2")
+Sample(1,MP_3,IEEE4,False)
+FieldNames("MP_3")
+Sample(1,MP_4,IEEE4,False)
+FieldNames("MP_4")
+Sample(1,Temp_Teros_1,IEEE4,False)
+FieldNames("T_teros_1")
+Sample(1,Temp_Teros_2,IEEE4,False)
+FieldNames("T_teros_2")
+Sample(1,Temp_Teros_3,IEEE4,False)
+FieldNames("T_teros_3")
+Sample(1,Temp_Teros_4,IEEE4,False)
+FieldNames("T_teros_4")
+Average (1,T_apog_body,IEEE4,0)
+    Average (1,T_apog_ATT,IEEE4,0)
+    Average (1,T_apog_CTT,IEEE4,0)
+    
+EndTable
+'
+DataTable(DayT2,True,-1)
+	DataInterval(0,1,Day,0)
+	Average(1,CM3Up,IEEE4,False)
+	FieldNames("Rs_in")
+	Average(1,CM3Dn,IEEE4,False)
+	FieldNames("Rs_out")
+	Average(1,CG3UpCo,IEEE4,False)
+	FieldNames("Rl_in")
+	Average(1,CG3DnCo,IEEE4,False)
+	FieldNames("Rl_out")
+	Average(1,NetRs,IEEE4,False)
+	FieldNames("NetRs")
+	Average(1,NetRl,IEEE4,False)
+	FieldNames("NetRl")
+	Average(1,NetTot,IEEE4,False)
+	FieldNames("Rn")
+	Average(1,PAR_Den,IEEE4,False)
+	FieldNames("PAR_in")
+	Average(1,PAR_Den_2,IEEE4,False)
+	FieldNames("PAR_out")
+	Average(1,AirTC,IEEE4,False)
+	FieldNames("T_air")
+	Minimum(1,AirTC,IEEE4,False,False)
+	FieldNames("T_air_min")
+	Maximum(1,AirTC,IEEE4,False,False)
+	FieldNames("T_air_max")
+	Average(1,RH,IEEE4,False)
+	FieldNames("RH_air")
+	Minimum(1,RH,IEEE4,False,False)
+	Maximum(1,RH,IEEE4,False,False)
+	Totalize(1,Rain_mm,IEEE4,False)
+	FieldNames("Precipitation")
+	Average(1,WS_ms,IEEE4,False)
+StdDev(1,WS_ms,IEEE4,False)
+Average(1,WindDir_D1_WVT,IEEE4,False)
+StdDev(1,WindDir_SD1_WVT,IEEE4,False)
+WindVector (1,WS_ms,WindDir,IEEE4,False,0,0,0)
+	Average(1,VW,IEEE4,False)
+	FieldNames("VWC_soil_1")
+	Average(1,VW_2,IEEE4,False)
+	FieldNames("VWC_soil_2")
+	Average(1,VW_3,IEEE4,False)
+	FieldNames("VWC_soil_3")
+	Average(1,VW_4,IEEE4,False)
+	FieldNames("VWC_soil_4")
+	Average(1,VW_5,IEEE4,False)
+	FieldNames("VWC_soil_5")
+	Average(1,VW_6,IEEE4,False)
+	FieldNames("VWC_soil_6")
+	Average(1,VW_7,IEEE4,False)
+	FieldNames("VWC_soil_7")
+	Average(1,VW_8,IEEE4,False)
+	FieldNames("VWC_soil_8")
+	Average(1,SoilG_1,IEEE4,False)
+	FieldNames("SHF_1")
+	Average(1,SoilG_2,IEEE4,False)
+	FieldNames("SHF_2")
+	Average(1,SoilG_3,IEEE4,False)
+	FieldNames("SHF_3")
+	Average(1,SoilG_4,IEEE4,False)
+	FieldNames("SHF_4")
+	Average(1,SoilG_5,IEEE4,False)
+	FieldNames("SHF_5")
+	Average(1,Temp_C(1),IEEE4,False)
+	FieldNames("T_soil_1")
+	Average(1,Temp_C(2),IEEE4,False)
+	FieldNames("T_soil_2")
+	Average(1,Temp_C(3),IEEE4,False)
+	FieldNames("T_soil_3")
+	Average(1,Temp_C(4),IEEE4,False)
+	FieldNames("T_soil_4")
+	Average(1,Temp_C(5),IEEE4,False)
+	FieldNames("T_soil_5")
+	Average(1,Temp_C(6),IEEE4,False)
+	FieldNames("T_soil_6")
+	Average(1,Temp_C(7),IEEE4,False)
+	FieldNames("T_soil_7")
+	Average(1,Temp_C(8),IEEE4,False)
+	FieldNames("T_soil_8")
+	Sample(1,MP_1,IEEE4,False)
+FieldNames("MP_1")
+Sample(1,MP_2,IEEE4,False)
+FieldNames("MP_2")
+Sample(1,MP_3,IEEE4,False)
+FieldNames("MP_3")
+Sample(1,MP_4,IEEE4,False)
+FieldNames("MP_4")
+
+Sample(1,Temp_Teros_1,IEEE4,False)
+FieldNames("T_teros_1")
+Sample(1,Temp_Teros_2,IEEE4,False)
+FieldNames("T_teros_2")
+Sample(1,Temp_Teros_3,IEEE4,False)
+FieldNames("T_teros_3")
+Sample(1,Temp_Teros_4,IEEE4,False)
+FieldNames("T_teros_4")
+Average (1,T_apog_body,IEEE4,0)
+    Average (1,T_apog_ATT,IEEE4,0)
+    Average (1,T_apog_CTT,IEEE4,0)
+EndTable
+'
+DataTable (RevBowen,1,-1) 'Set table size to # of records, or -1 to autoallocate.
+	DataInterval(0,30,Min,0)
+	Average(1,NetTot,IEEE4,False)
+	FieldNames("Rn")
+	Average(1,SoilG_1,IEEE4,False)
+	FieldNames("Gs_1")
+	Average(1,SoilG_2,IEEE4,False)
+	FieldNames("Gs_2")
+	Average(1,Barom_Press_kPa,IEEE4,False)
+	FieldNames("Pa_Ave")
+	StdDev(1,Barom_Press_kPa,IEEE4,False)  
+	FieldNames("Pa_Std")
+	' Main RH/T (3m)  
+	Average(1,AirTC,IEEE4,False)
+	StdDev(1,AirTC,IEEE4,False)
+	Average(1,RH,IEEE4,False)
+	StdDev(1,RH,IEEE4,False)
+	Average(1,ea,IEEE4,False)
+	StdDev(1,ea,IEEE4,False)
+	Average(1,q,IEEE4,False)   
+	StdDev(1,q,IEEE4,False)
+EndTable
+'
+'
+'Main Program
+BeginProg
+	'Main Scan
+	Scan(10,Sec,1,0)
+		'Default CR3000 Datalogger Battery Voltage measurement 'BattV'
+		Battery(BattV)
+		'Default CR3000 Datalogger Wiring Panel Temperature measurement 'PTemp_C'
+		PanelTemp(PTemp_C,_60Hz)		
+		'CNR1 Net Radiometer measurements 'CM3Up', 'CM3Dn', 'CG3Up', 'CG3Dn', 'CNR1TC', 'CNR1TK',
+		'NetRs', 'NetRl', 'Albedo', 'UpTot', 'DnTot', 'NetTot', 'CG3UpCo', and 'CG3DnCo'
+		VoltDiff(CM3Up,1,mV20,4,True,0,_60Hz,1000/9.9683,0)
+		VoltDiff(CM3Dn,1,mV20,5,True,0,_60Hz,1000/9.9758,0)
+		VoltDiff(CG3Up,1,mV20,6,True,0,_60Hz,1000/9.98,0)
+		VoltDiff(CG3Dn,1,mV20,7,True,0,_60Hz,100/9.98,0)
+		Resistance(CNR1TC,1,mV200,8,1,1,1675,True,True,0,_60Hz,1,0)
+		CNR1TC=CNR1TC/100
+		PRT(CNR1TC,1,CNR1TC,1,0)
+		CNR1TK=CNR1TC+273.15
+		NetRs=CM3Up-CM3Dn
+		NetRl=CG3Up-CG3Dn
+		Albedo=CM3Dn/CM3Up
+		UpTot=CM3Up+CG3Up
+		DnTot=CM3Dn+CG3Dn
+		NetTot=UpTot-DnTot
+		CG3UpCo=CG3Up+5.67*10^-8*CNR1TK^4
+		CG3DnCo=CG3Dn+5.67*10^-8*CNR1TK^4
+		'LI190SB Quantum Sensor measurements 'PAR_Tot' and 'PAR_Den
+		VoltDiff(PAR_Den,1,mV20,9,True,0,_60Hz,1,0)
+		If PAR_Den<0 Then PAR_Den=0
+		'Calculate flux density
+		PAR_Den=PAR_Den*254.972
+		'LI190SB Quantum Sensor measurements 'PAR_Tot_2' and 'PAR_Den_2
+		VoltDiff(PAR_Den_2,1,mV20,10,True,0,_60Hz,1,0)
+		If PAR_Den_2<0 Then PAR_Den_2=0
+		'Calculate flux density
+		PAR_Den_2=PAR_Den_2*285.4289
+		'HMP45C (6-wire, constant power) Temperature & Relative Humidity Sensor measurements 'AirTC' and 'RH'
+		VoltSe(AirTC,1,mV1000,26,0,0,_60Hz,0.1,-40)
+		AirTC=AirTC*1.008
+		VoltSe(RH,1,mV1000,25,0,0,_60Hz,0.1,0)
+		RH=RH/0.9705
+		If RH>100 AND RH<108 Then RH=100
+		PortSet(5,1)
+		VoltSe(Barom_Press_mB,1,mV5000,27,1,0,_60Hz,0.184,600)
+		PortSet(5,0)
+		Barom_Press_kPa = 0.1 *  Barom_Press_mB   
+		'========================
+' RM Young Wind Sensor 
+'========================
+'Wind Speed (m/s) on P4 
+PulseCount(WS_ms,1,4,1,1,0.098,0)
+'Wind Direction on SE28 with VX2 excitation 
+BrHalf(WindDir,1,mV5000,28,2,1,5000,True,0,_60Hz,355,0)
+'Over-range correction
+If WindDir >= 360 Then WindDir = WindDir - 360
+If WindDir < 0 Then WindDir = WindDir + 360   
+        '========================
+        ' Apogee IR Measurements 
+        '========================
+
+        ' Type K thermocouples
+        ' Target (DIFF 11)
+        TCDiff(T_apog_ATT,1,mV50,11,TypeK,PTemp_C,True,0,250,1,0)
+
+        ' Body (DIFF 13)
+        TCDiff(T_apog_body,1,mV50,13,TypeK,PTemp_C,True,0,250,1,0)
+
+        ' Apogee calibration corrections
+        PSB_1 = PSB_C_1 + (PSB_C_2 * T_apog_body) - (PSB_C_3 * T_apog_body^2)
+        HSB_1 = HSB_C_1 + (HSB_C_2 * T_apog_body) - (HSB_C_3 * T_apog_body^2)
+        KSB_1 = KSB_C_1 + (KSB_C_2 * T_apog_body) - (KSB_C_3 * T_apog_body^2)
+
+        ' Sensor error correction
+        Sen_EC_1 = (Sen_C_all / PSB_1) * ((T_apog_ATT - HSB_1)^2 - KSB_1)
+
+        ' Corrected temperature
+        T_apog_CTT = T_apog_ATT - Sen_EC_1
+   		'===========================================
+  		' Variance-Bowen Ratio (VORTEX) calculations
+   		'===========================================
+    		' At 2m
+    		SatVP(esat,AirTC)            'After AirT reading, esat output is in kPa
+    		esat = esat*1000                    'Convert from kPa to Pa
+   		ea=(RH/100)*esat
+   		qsat=(18.02/28.97)*esat/(Barom_Press_kPa) 'Convert AtmPressure to Pa
+    		q=qsat*(RH/100) 
+		'TE525MM/TE525M Rain Gauge measurement 'Rain_mm'
+		PulseCount(Rain_mm,1,1,2,0,0.1,0)
+		If TimeIntoInterval(0,10,Min) Then
+			'Turn AM16/32 Multiplexer On
+			PortSet(3,1)
+			Delay(0,150,mSec)
+			'Switch to next AM416 Multiplexer channel
+			PulsePort(1,10000)
+			'CS616 Water Content Reflectometer measurements 'VW' and 'PA_uS' on the AM16/32 Multiplexer
+			CS616(PA_uS,1,1,2,1,1,0)
+			VW=-0.0663+(-0.0063*PA_uS)+(0.0007*PA_uS^2)
+			'CS616 Water Content Reflectometer measurements 'VW_2' and 'PA_uS_2' on the AM16/32 Multiplexer
+			Delay(0,150,mSec)
+			PulsePort(1,10000)
+			CS616(PA_uS_2,1,1,2,1,1,0)
+			VW_2=-0.0663+(-0.0063*PA_uS_2)+(0.0007*PA_uS_2^2)
+			'CS616 Water Content Reflectometer measurements 'VW_3' and 'PA_uS_3' on the AM16/32 Multiplexer
+			PulsePort(1,10000)		
+			CS616(PA_uS_3,1,1,2,1,1,0)
+			VW_3=-0.0663+(-0.0063*PA_uS_3)+(0.0007*PA_uS_3^2)
+			'Switch to next AM416 Multiplexer channel
+			PulsePort(1,10000)
+			'CS616 Water Content Reflectometer measurements 'VW_4' and 'PA_uS_4' on the AM16/32 Multiplexer
+			CS616(PA_uS_4,1,1,2,1,1,0)
+			VW_4=-0.0663+(-0.0063*PA_uS_4)+(0.0007*PA_uS_4^2)
+			PulsePort(1,10000)
+			'CS616 Water Content Reflectometer measurements 'VW_5' and 'PA_uS_5' on the AM16/32 Multiplexer
+			CS616(PA_uS_5,1,1,2,1,1,0)
+			VW_5=-0.0663+(-0.0063*PA_uS_5)+(0.0007*PA_uS_5^2)
+			'CS616 Water Content Reflectometer measurements 'VW_6' and 'PA_uS_6' on the AM16/32 Multiplexer
+			PulsePort(1,10000)		
+			CS616(PA_uS_6,1,1,2,1,1,0)
+			VW_6=-0.0663+(-0.0063*PA_uS_6)+(0.0007*PA_uS_6^2)
+			'Switch to next AM416 Multiplexer channel
+			'Turn CS615s On
+			PortSet(2,1)
+			'Switch to next AM416 Multiplexer channel
+			PulsePort(1,10000)
+			'CS615 Water Content Reflectometer measurements 'VW' and 'PA_uS' on the AM16/32 Multiplexer
+			PeriodAvg(PA_uS_7,1,mV1000,1,0,0,10,50,0.001,0)
+			VW_7=-0.187+(0.037*PA_uS_7)+(0.335*PA_uS_7^2)
+			'Turn CS615s Off
+			PortSet(2,0)
+			'Turn CS615s On
+			PortSet(2,1)
+			'Switch to next AM416 Multiplexer channel
+			PulsePort(1,10000)
+			'CS615 Water Content Reflectometer measurements 'VW_2' and 'PA_uS_2' on the AM16/32 Multiplexer
+			PeriodAvg(PA_uS_8,1,mV1000,1,0,0,10,50,0.001,0)
+			VW_8=-0.187+(0.037*PA_uS_8)+(0.335*PA_uS_8^2)
+			'Turn CS615s Off
+			PortSet(2,0)
+			'Turn AM16/32 Multiplexer Off
+			PortSet(3,0)
+			Delay(0,150,mSec)
+			'AM25T(AM25T_RefTemp,1,mV20C,1,14,TypeE,AM25T_RefTemp,1,4,0,True,0,250,1,0)
+			'Generic Differential Voltage measurements 'SoilG_1' on the AM25T Multiplexer
+			AM25T(SoilG_1,1,mV50,1,3,-1,Empty,1,4,0,True,0,_60Hz,15.7977,0)
+			'Generic Differential Voltage measurements 'SoilG_2' on the AM25T Multiplexer
+			AM25T(SoilG_2,1,mV50,2,3,-1,Empty_10,1,4,0,True,0,_60Hz,15.7505,0)
+			'Generic Differential Voltage measurements 'SoilG_3' on the AM25T Multiplexer
+			AM25T(SoilG_3,1,mV50,3,3,-1,Empty_11,1,4,0,True,0,_60Hz,7.1616,0)
+			'Generic Differential Voltage measurements 'SoilG_4' on the AM25T Multiplexer
+			AM25T(SoilG_4,1,mV50,4,3,-1,Empty_12,1,4,0,True,0,_60Hz,6.6031,0)
+			AM25T(SoilG_5,1,mV50,5,3,-1,Empty_13,1,4,0,True,0,_60Hz,7.1616,0)
+			'Type T Thermocouple measurements 'Temp_C()' on the AM25T Multiplexer
+			AM25T(Temp_C(1),4,mV20C,8,3,TypeT,RTempC,1,4,1,True,0,_60Hz,1,0)
+			AM25T(Temp_C(5),4,mV20C,21,3,TypeT,RTempC,1,4,1,True,0,_60Hz,1,0)
+			EndIf
+			'===========================================
+' TEROS SDI-12 Sensors (every 30 seconds)
+'===========================================
+If TimeIntoInterval(0,30,Sec) Then
+
+  'Power ON (SW12-1 used ONLY here ? no conflicts)
+  SW12(1,1)
+  Delay(0,500,mSec)
+
+  'Sensor 1 (Address 1)
+  SDI12Recorder(SDIOut(),7,"1","M!",1,0)
+  SDI12Recorder(SDIOut(),7,"1","D0!",1,0)
+  MP_1 = SDIOut(1)
+  Temp_Teros_1 = SDIOut(2)
+
+  'Sensor 2 (Address 2)
+  SDI12Recorder(SDIOut(),7,"2","M!",1,0)
+  SDI12Recorder(SDIOut(),7,"2","D0!",1,0)
+  MP_2 = SDIOut(1)
+  Temp_Teros_2 = SDIOut(2)
+
+  'Sensor 3 (Address 3)
+  SDI12Recorder(SDIOut(),7,"3","M!",1,0)
+  SDI12Recorder(SDIOut(),7,"3","D0!",1,0)
+  MP_3 = SDIOut(1)
+  Temp_Teros_3 = SDIOut(2)
+
+  'Sensor 4 (Address 4)
+  SDI12Recorder(SDIOut(),7,"4","M!",1,0)
+  SDI12Recorder(SDIOut(),7,"4","D0!",1,0)
+  MP_4 = SDIOut(1)
+  Temp_Teros_4 = SDIOut(2)
+
+  'Power OFF
+  SW12(1,0)
+
+		EndIf
+		'Call Data Tables and Store Data
+		CallTable(HalfhourT1)
+		CallTable(DayT2)
+    CallTable(RevBowen)
+	NextScan
+EndProg

@@ -1,0 +1,253 @@
+'=============================================
+' Integrated Sensor Program - Final Version
+' Datalogger: CR1000X
+' Author: Shelly (Xuanyu Bao)
+' Date: May 2026
+'
+' Program overview:
+'   Two scan loops run independently:
+'
+'   MAIN SCAN (every 10 seconds)
+'   -----------------------------------------------
+'   SN-500 Net Radiometer
+'     - SDI-12 Address 1, Port C1
+'     - Sampled every 10 sec via M! command
+'     - 180 data points per 30-min window
+'     - Output to FastTable_30m: Avg, Min, Max, StdDev
+'
+'   LI-710 Evapotranspiration Sensor
+'     - SDI-12 Address 0, Port C1
+'     - Triggered every 30 min via XT! command
+'     - Internal 10 Hz eddy covariance, results
+'       are pre-processed by sensor
+'     - Output to SlowTable_30m: Sample of all
+'       5 data groups (M0!-M4!)
+'
+'   SLOW SEQUENCE (every 10 minutes)
+'   -----------------------------------------------
+'   HFP01 Soil Heat Flux Plate
+'     - Analog input, Differential Channel 1
+'     - Sampled every 10 min via VoltDiff
+'     - Calibration multiplier: 15.75051
+'     - 3 data points per 30-min window
+'     - Output to HFP_30m: Avg, Min, Max, StdDev
+'     - Separate scan ensures statistics are
+'       calculated from real samples only,
+'       not repeated stale values
+'
+' Output tables summary:
+'   FastTable_30m  - SN-500 radiation stats (every 30 min)
+'   HFP_30m        - HFP01 soil heat flux stats (every 30 min)
+'   SlowTable_30m  - LI-710 ET/flux data (every 30 min)
+'
+' Wiring:
+'   C1:      SN-500 SDI-12 data (Address 1)
+'            LI-710 SDI-12 data (Address 0)
+'   DE1 H/L: HFP01 signal
+'=============================================
+
+
+'===============
+' Variables
+'===============
+
+' ---- Datalogger housekeeping ----
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = Deg C
+
+' ---- SN-500 Net Radiometer ----
+' M! returns 4 values: four-component radiation
+Public SN500_M(4)
+Alias SN500_M(1) = SWin       'Incoming shortwave radiation
+Alias SN500_M(2) = SWout      'Outgoing shortwave radiation
+Alias SN500_M(3) = LWin       'Incoming longwave radiation
+Alias SN500_M(4) = LWout      'Outgoing longwave radiation
+Units SWin = W/m^2
+Units SWout = W/m^2
+Units LWin = W/m^2
+Units LWout = W/m^2
+
+' M1! returns 3 values: net radiation components
+Public SN500_M1(3)
+Alias SN500_M1(1) = SWnet     'Net shortwave radiation
+Alias SN500_M1(2) = LWnet     'Net longwave radiation
+Alias SN500_M1(3) = Rn        'Total net radiation
+Units SWnet = W/m^2
+Units LWnet = W/m^2
+Units Rn = W/m^2
+
+' M4! returns 1 value: albedo
+Public SWalbedo
+Units SWalbedo = unitless
+
+' ---- HFP01 Soil Heat Flux Plate ----
+Public SHF                     'Soil heat flux
+Units SHF = W/m^2
+
+' ---- LI-710 Evapotranspiration Sensor ----
+' M0! Group 0: primary ET results (9 values)
+Public LI710A(9)
+Alias LI710A(1) = et_l        'Evapotranspiration
+Alias LI710A(2) = le_l        'Latent energy flux
+Alias LI710A(3) = h_l         'Sensible heat flux
+Alias LI710A(4) = vpd_l       'Vapor pressure deficit
+Alias LI710A(5) = pa_l        'Atmospheric pressure
+Alias LI710A(6) = ta_l        'Air temperature
+Alias LI710A(7) = rh_l        'Relative humidity
+Alias LI710A(8) = seq_l       'Sequence number
+Alias LI710A(9) = diag_l      'Diagnostic code
+Units et_l = mm
+Units le_l = W/m^2
+Units h_l = W/m^2
+Units vpd_l = kPa
+Units pa_l = kPa
+Units ta_l = C
+Units rh_l = %
+Units seq_l = count
+Units diag_l = Dimensionless
+
+' M1! Group 1: results and sample count (9 values)
+Public LI710B(9)
+
+' M2! Group 2: additional variables (8 values)
+Public LI710C(8)
+
+' M3! Group 3: performance and diagnostics (8 values)
+Public LI710D(8)
+
+' M4! Group 4: supplemental (3 values)
+Public LI710E(3)
+
+
+'===============
+' Data Tables
+'===============
+
+' ---- FAST TABLE: SN-500 30-min statistics ----
+' Based on 180 samples (10 sec x 180 = 30 min)
+DataTable(FastTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+
+  ' -- SN-500: Averages --
+  Average(1, SWin, IEEE4, False)
+  Average(1, SWout, IEEE4, False)
+  Average(1, LWin, IEEE4, False)
+  Average(1, LWout, IEEE4, False)
+  Average(1, SWnet, IEEE4, False)
+  Average(1, LWnet, IEEE4, False)
+  Average(1, Rn, IEEE4, False)
+  Average(1, SWalbedo, IEEE4, False)
+
+  ' -- SN-500: Min/Max --
+  Minimum(1, SWin, IEEE4, False, False)
+  Maximum(1, SWin, IEEE4, False, False)
+  Minimum(1, SWout, IEEE4, False, False)
+  Maximum(1, SWout, IEEE4, False, False)
+  Minimum(1, LWin, IEEE4, False, False)
+  Maximum(1, LWin, IEEE4, False, False)
+  Minimum(1, LWout, IEEE4, False, False)
+  Maximum(1, LWout, IEEE4, False, False)
+  Minimum(1, Rn, IEEE4, False, False)
+  Maximum(1, Rn, IEEE4, False, False)
+
+  ' -- SN-500: Standard Deviation --
+  StdDev(1, SWin, IEEE4, False)
+  StdDev(1, SWout, IEEE4, False)
+  StdDev(1, LWin, IEEE4, False)
+  StdDev(1, LWout, IEEE4, False)
+  StdDev(1, Rn, IEEE4, False)
+
+  ' -- Datalogger housekeeping --
+  Average(1, BattV, FP2, False)
+  Average(1, PTemp_C, FP2, False)
+  Minimum(1, BattV, FP2, False, False)
+EndTable
+
+' ---- HFP TABLE: HFP01 30-min statistics ----
+' Based on 3 samples (10 min x 3 = 30 min)
+' Separate table in SlowSequence ensures stats
+' are only computed from real measurements
+DataTable(HFP_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+  Average(1, SHF, IEEE4, False)
+  Minimum(1, SHF, IEEE4, False, False)
+  Maximum(1, SHF, IEEE4, False, False)
+  StdDev(1, SHF, IEEE4, False)
+EndTable
+
+' ---- SLOW TABLE: LI-710 30-min sample ----
+' Pre-processed eddy covariance results
+' No Avg/Min/Max needed - data already computed by sensor
+DataTable(SlowTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+  Sample(9, LI710A, IEEE4)    'Group 0: ET, LE, H, VPD, Pa, Ta, RH, seq, diag
+  Sample(9, LI710B, IEEE4)    'Group 1: results and sample count
+  Sample(8, LI710C, IEEE4)    'Group 2: additional variables
+  Sample(8, LI710D, IEEE4)    'Group 3: performance and diagnostics
+  Sample(3, LI710E, IEEE4)    'Group 4: supplemental
+EndTable
+
+
+'===============
+' Main Program
+'===============
+BeginProg
+
+  '--- Main Scan: SN-500 + LI-710 ---
+  Scan(10, Sec, 1, 0)
+
+    '--- Datalogger housekeeping ---
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    '--- SN-500: sampled every scan (every 10 sec) ---
+    '    SDI-12 Address 1 on Port C1
+    '    M!  = 4-component radiation (SWin, SWout, LWin, LWout)
+    '    M1! = net radiation (SWnet, LWnet, Rn)
+    '    M4! = albedo
+    SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
+    SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+    SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0, -1)
+
+    '--- LI-710: triggered every 30 minutes ---
+    '    SDI-12 Address 0 on Port C1
+    '    XT!  = trigger new 30-min measurement period
+    '    M0!  = read primary results (ET, LE, H, etc.)
+    '    M1!-M4! = read additional data groups
+    '    Note: M0! returns results from the PREVIOUS
+    '    30-min period, not the current one
+    If TimeIntoInterval(0, 30, Min) Then
+      SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+      SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+      SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+      SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+      SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+      SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+    EndIf
+
+    '--- Output to tables ---
+    CallTable FastTable_30m
+    CallTable SlowTable_30m
+
+  NextScan
+
+  '--- Slow Sequence: HFP01 ---
+  '    Separate scan loop so 30-min statistics
+  '    (Avg, Min, Max, StdDev) are computed from
+  '    3 real measurements, not 180 repeated values
+  SlowSequence
+  Scan(10, Min, 0, 0)
+
+    '--- HFP01: sampled every 10 minutes ---
+    '    Differential Channel 1 (DE1 H/L)
+    '    Multiplier 15.75051 converts mV to W/m^2
+    VoltDiff(SHF, 1, mV200, 1, True, 0, 60, 15.75051, 0)
+
+    '--- Output to HFP table ---
+    CallTable HFP_30m
+
+  NextScan
+
+EndProg

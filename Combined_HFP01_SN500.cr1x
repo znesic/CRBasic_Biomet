@@ -1,0 +1,77 @@
+'CR1000X Series
+'Combined Program: HFP01 Soil Heat Flux + SN500 Net Radiometer
+'Created by merging two Short Cut (4.8) programs
+
+'Declare Variables and Units
+Public BattV
+Public PTemp_C
+Public SHF
+Public SN500Data1(4)
+Public SN500Data2(3)
+Public SWalbedo
+
+Alias SN500Data1(1)=SWin
+Alias SN500Data1(2)=SWout
+Alias SN500Data1(3)=LWin
+Alias SN500Data1(4)=LWout
+Alias SN500Data2(1)=SWnet
+Alias SN500Data2(2)=LWnet
+Alias SN500Data2(3)=NR
+
+Units BattV=Volts
+Units PTemp_C=Deg C
+Units SHF=W/m^2
+Units SWin=W/m^2
+Units SWout=W/m^2
+Units LWin=W/m^2
+Units LWout=W/m^2
+Units SWnet=W/m^2
+Units LWnet=W/m^2
+Units NR=W/m^2
+Units SWalbedo=W/m^2
+
+'Define Data Tables
+DataTable(Table1,True,-1)
+	DataInterval(0,1,Min,10)
+	Average(1,BattV,FP2,False)
+	Average(1,PTemp_C,FP2,False)
+	Average(1,SHF,FP2,False)
+	Average(1,SWin,FP2,False)
+	Average(1,SWout,FP2,False)
+	Average(1,LWin,FP2,False)
+	Average(1,LWout,FP2,False)
+	Average(1,SWnet,FP2,False)
+	Average(1,LWnet,FP2,False)
+	Average(1,NR,FP2,False)
+	Average(1,SWalbedo,FP2,False)
+EndTable
+
+DataTable(Table2,True,-1)
+	DataInterval(0,1440,Min,10)
+	Minimum(1,BattV,FP2,False,False)
+EndTable
+
+'Main Program
+BeginProg
+	'Main Scan
+	Scan(5,Sec,1,0)
+		'Default CR1000X Datalogger Battery Voltage measurement 'BattV'
+		Battery(BattV)
+		'Default CR1000X Datalogger Wiring Panel Temperature measurement 'PTemp_C'
+		PanelTemp(PTemp_C,60)
+
+		'HFP01 Soil Heat Flux Plate measurement 'SHF'
+		VoltDiff(SHF,1,mV200,1,True,0,60,15.75051,0)
+
+		'SN500SS Net Radiometer measurements 'SWin', 'SWout', 'LWin', and 'LWout'
+		SDI12Recorder(SN500Data1(),C1,"0","M!",1,0,-1)
+		'SN500SS Net Radiometer measurements 'SWnet', 'LWnet', and 'NR'
+		SDI12Recorder(SN500Data2(),C1,"0","M1!",1,0,-1)
+		'SN500SS Net Radiometer measurement 'SWalbedo'
+		SDI12Recorder(SWalbedo,C1,"0","M4!",1,0)
+
+		'Call Data Tables and Store Data
+		CallTable Table1
+		CallTable Table2
+	NextScan
+EndProg

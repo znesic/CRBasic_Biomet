@@ -1,0 +1,180 @@
+'=============================================
+' Integrated Sensor Program
+' Datalogger: CR1000X
+'
+' Sensors:
+'   1. SN-500 Net Radiometer (SDI-12, Address 1, Port C1)
+'      - Scan: every 10 seconds
+'      - Output: 30-min Avg, Min, Max, StdDev
+'
+'   2. HFP01 Soil Heat Flux Plate (Analog, DiffChan 1)
+'      - Scan: every 10 seconds (sampled with SN-500)
+'      - Output: 30-min Avg, Min, Max, StdDev
+'
+'   3. LI-710 Evapotranspiration Sensor (SDI-12, Address 0, Port C1)
+'      - Scan: every 30 minutes
+'      - Output: 30-min Sample (already processed by sensor)
+'=============================================
+
+' ---- Datalogger housekeeping ----
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = Deg C
+
+' ---- SN-500 variables ----
+' M! returns 4 values
+Public SN500_M(4)
+Alias SN500_M(1) = SWin
+Alias SN500_M(2) = SWout
+Alias SN500_M(3) = LWin
+Alias SN500_M(4) = LWout
+Units SWin = W/m^2
+Units SWout = W/m^2
+Units LWin = W/m^2
+Units LWout = W/m^2
+
+' M1! returns 3 values
+Public SN500_M1(3)
+Alias SN500_M1(1) = SWnet
+Alias SN500_M1(2) = LWnet
+Alias SN500_M1(3) = Rn
+Units SWnet = W/m^2
+Units LWnet = W/m^2
+Units Rn = W/m^2
+
+' M4! returns 1 value
+Public SWalbedo
+Units SWalbedo = unitless
+
+' ---- HFP01 variables ----
+Public SHF
+Units SHF = W/m^2
+
+' ---- LI-710 variables ----
+' M0! Group 0: basic (9 values)
+Public LI710A(9)
+Alias LI710A(1) = et_l
+Alias LI710A(2) = le_l
+Alias LI710A(3) = h_l
+Alias LI710A(4) = vpd_l
+Alias LI710A(5) = pa_l
+Alias LI710A(6) = ta_l
+Alias LI710A(7) = rh_l
+Alias LI710A(8) = seq_l
+Alias LI710A(9) = diag_l
+Units et_l = mm
+Units le_l = W/m^2
+Units h_l = W/m^2
+Units vpd_l = kPa
+Units pa_l = kPa
+Units ta_l = C
+Units rh_l = %
+Units seq_l = count
+Units diag_l = Dimensionless
+
+' M1! Group 1 (9 values)
+Public LI710B(9)
+
+' M2! Group 2 (8 values)
+Public LI710C(8)
+
+' M3! Group 3 (8 values)
+Public LI710D(8)
+
+' M4! Group 4 (3 values)
+Public LI710E(3)
+
+'=============================================
+' Data Tables
+'=============================================
+
+' ---- Fast Table: SN-500 + HFP, 30-min statistics ----
+DataTable(FastTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+
+  ' SN-500 statistics
+  Average(1, SWin, IEEE4, False)
+  Average(1, SWout, IEEE4, False)
+  Average(1, LWin, IEEE4, False)
+  Average(1, LWout, IEEE4, False)
+  Average(1, SWnet, IEEE4, False)
+  Average(1, LWnet, IEEE4, False)
+  Average(1, Rn, IEEE4, False)
+  Average(1, SWalbedo, IEEE4, False)
+
+  Minimum(1, SWin, IEEE4, False, False)
+  Maximum(1, SWin, IEEE4, False, False)
+  Minimum(1, SWout, IEEE4, False, False)
+  Maximum(1, SWout, IEEE4, False, False)
+  Minimum(1, LWin, IEEE4, False, False)
+  Maximum(1, LWin, IEEE4, False, False)
+  Minimum(1, LWout, IEEE4, False, False)
+  Maximum(1, LWout, IEEE4, False, False)
+  Minimum(1, Rn, IEEE4, False, False)
+  Maximum(1, Rn, IEEE4, False, False)
+
+  StdDev(1, SWin, IEEE4, False)
+  StdDev(1, SWout, IEEE4, False)
+  StdDev(1, LWin, IEEE4, False)
+  StdDev(1, LWout, IEEE4, False)
+  StdDev(1, Rn, IEEE4, False)
+
+  ' HFP01 statistics
+  Average(1, SHF, IEEE4, False)
+  Minimum(1, SHF, IEEE4, False, False)
+  Maximum(1, SHF, IEEE4, False, False)
+  StdDev(1, SHF, IEEE4, False)
+
+  ' Housekeeping
+  Average(1, BattV, FP2, False)
+  Average(1, PTemp_C, FP2, False)
+  Minimum(1, BattV, FP2, False, False)
+EndTable
+
+' ---- Slow Table: LI-710, 30-min sample ----
+DataTable(SlowTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+  Sample(9, LI710A, IEEE4)
+  Sample(9, LI710B, IEEE4)
+  Sample(8, LI710C, IEEE4)
+  Sample(8, LI710D, IEEE4)
+  Sample(3, LI710E, IEEE4)
+EndTable
+
+'=============================================
+' Main Program
+'=============================================
+BeginProg
+  Scan(10, Sec, 1, 0)
+
+    '--- Datalogger housekeeping ---
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    '--- SN-500 (SDI-12 Address 1, Port C1) ---
+    SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
+    SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+    SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0, -1)
+
+    '--- HFP01 every 10 minutes ---
+    If TimeIntoInterval(0, 10, Min) Then
+      VoltDiff(SHF, 1, mV200, 1, True, 0, 60, 15.75051, 0)
+    EndIf
+
+    '--- LI-710 every 30 minutes (SDI-12 Address 0, Port C1) ---
+    If TimeIntoInterval(0, 30, Min) Then
+      SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+      SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+      SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+      SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+      SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+      SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+    EndIf
+
+    '--- Write to tables ---
+    CallTable FastTable_30m
+    CallTable SlowTable_30m
+
+  NextScan
+EndProg

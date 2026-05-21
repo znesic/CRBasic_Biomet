@@ -1,0 +1,246 @@
+'=========================================================
+' File:    System1_Test.CR1X
+' Program: System 1 - Energy Balance & Corrected ET
+' Logger:  CR1000X
+'
+' Created:     May 2026
+' Last modified: May 2026
+'
+' Description:
+'   This program integrates three sensors to measure the
+'   components of the surface energy balance and compute
+'   an energy-balance-corrected evapotranspiration (ET).
+'
+'   The Apogee SN-500 four-component net radiometer is
+'   sampled every 10 seconds via SDI-12 (address 1 on C1)
+'   to provide incoming and outgoing shortwave and longwave
+'   radiation, from which net radiation (Rn) is derived.
+'
+'   The LI-COR LI-710 evapotranspiration sensor is triggered
+'   every 30 minutes via SDI-12 (address 0 on C1) using the
+'   XT command. The M0 group returns ET, latent heat flux
+'   (LE), sensible heat flux (H), and supporting meteorological
+'   variables (VPD, pressure, temperature, RH).
+'
+'   A Hukseflux HFP01 soil heat flux plate is measured every
+'   10 seconds on differential channel 1 (SE1 H/L) to provide
+'   soil heat flux (G).
+'
+'   At each 30-minute interval, the program calculates:
+'     - Bowen ratio:       B = H / LE
+'     - Corrected LE:      LE_corr = (Rn - G) / (1 + B)
+'     - Corrected ET:      ET_corr = LE_corr * 1800 / 2.45e6
+'   where 1800 is the averaging period in seconds and 2.45e6
+'   is the latent heat of vaporization (J/kg).
+'
+'   Radiation and soil heat flux are stored as 30-minute
+'   averages. LI-710 outputs and corrected values are stored
+'   as single samples per 30-minute interval.
+'
+' Wiring:
+'   SDI-12 bus (C1):
+'     SN-500  - data (white), addr 1
+'     LI-710  - data (blue),  addr 0
+'   Analog (DIFF 1):
+'     HFP01   - signal+ (white) to 1H
+'               signal- (green) to 1L
+'               shield  (clear) to ground
+'   Power:
+'     LI-710  - 12V (brown), ground (black)
+'     SN-500  - 12V (red),   ground (black/bare)
+'
+' Notes:
+'   - Update HFP01_SENSITIVITY with the value from
+'     the sensor calibration certificate.
+'   - Both SDI-12 sensors share C1; the datalogger
+'     addresses them sequentially with no bus conflict.
+'   - The LE_corr calculation uses instantaneous Rn and G
+'     at trigger time. For higher accuracy, use the 30-min
+'     averaged Rn and G in post-processing.
+'=========================================================
+
+'--- Constants ---
+' HFP01 calibration: replace with your plate's sensitivity
+' Multiplier = 1000 / sensitivity(uV per W/m2)
+' Example: if sensitivity = 65 uV/(W/m2), mult = 1000/65 = 15.385
+Const HFP01_SENSITIVITY = 65    'uV per W/m2 - CHECK YOUR CALIBRATION CERT
+Const HFP01_MULT = 1000 / HFP01_SENSITIVITY
+
+'--- Variables ---
+
+' Datalogger
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = deg_C
+
+' SN-500 (address 1) - M! returns 4 values
+Public SN500_M(4)
+Alias SN500_M(1) = SWin       'Incoming shortwave
+Alias SN500_M(2) = SWout      'Outgoing shortwave
+Alias SN500_M(3) = LWin       'Incoming longwave
+Alias SN500_M(4) = LWout      'Outgoing longwave
+Units SWin = W/m^2
+Units SWout = W/m^2
+Units LWin = W/m^2
+Units LWout = W/m^2
+
+' SN-500 - M1! returns 3 values
+Public SN500_M1(3)
+Alias SN500_M1(1) = SWnet     'Net shortwave
+Alias SN500_M1(2) = LWnet     'Net longwave
+Alias SN500_M1(3) = Rn        'Net radiation
+Units SWnet = W/m^2
+Units LWnet = W/m^2
+Units Rn = W/m^2
+
+' SN-500 - M4! returns 1 value
+Public SWalbedo
+Units SWalbedo = unitless
+
+' LI-710 (address 0) - M0! returns 9 values
+Public LI710(9)
+Alias LI710(1) = ET           'Evapotranspiration
+Alias LI710(2) = LE           'Latent heat flux
+Alias LI710(3) = H            'Sensible heat flux
+Alias LI710(4) = VPD          'Vapor pressure deficit
+Alias LI710(5) = PA           'Atmospheric pressure
+Alias LI710(6) = TA           'Air temperature
+Alias LI710(7) = RH           'Relative humidity
+Alias LI710(8) = SEQ          'Sequence number
+Alias LI710(9) = DIAG_710     'Diagnostic
+Units ET = mm
+Units LE = W/m^2
+Units H = W/m^2
+Units VPD = kPa
+Units PA = kPa
+Units TA = deg_C
+Units RH = %
+Units SEQ = count
+Units DIAG_710 = unitless
+
+' HFP01 soil heat flux
+Public G
+Units G = W/m^2
+
+' Calculated variables
+Public Bowen          'Bowen ratio = H/LE
+Public LE_corr        'Corrected LE = (Rn - G) / (1 + B)
+Public ET_corr        'Corrected ET in mm (from LE_corr)
+Units Bowen = unitless
+Units LE_corr = W/m^2
+Units ET_corr = mm
+
+' Flag to track if LI-710 data is new this interval
+Dim LI710_new As Boolean
+
+'--- Data Tables ---
+
+' 30-min summary table
+DataTable(Table30min, True, -1)
+  DataInterval(0, 30, Min, 10)
+
+  ' Datalogger
+  Average(1, BattV, FP2, False)
+  Average(1, PTemp_C, FP2, False)
+
+  ' SN-500 radiation (30-min averages from 10s scans)
+  Average(1, SWin, IEEE4, False)
+  Average(1, SWout, IEEE4, False)
+  Average(1, LWin, IEEE4, False)
+  Average(1, LWout, IEEE4, False)
+  Average(1, SWnet, IEEE4, False)
+  Average(1, LWnet, IEEE4, False)
+  Average(1, Rn, IEEE4, False)
+  Average(1, SWalbedo, IEEE4, False)
+
+  ' HFP01 soil heat flux (30-min average)
+  Average(1, G, IEEE4, False)
+
+  ' LI-710 (sampled once per 30 min)
+  Sample(1, ET, IEEE4)
+  Sample(1, LE, IEEE4)
+  Sample(1, H, IEEE4)
+  Sample(1, VPD, IEEE4)
+  Sample(1, PA, IEEE4)
+  Sample(1, TA, IEEE4)
+  Sample(1, RH, IEEE4)
+  Sample(1, SEQ, IEEE4)
+  Sample(1, DIAG_710, IEEE4)
+
+  ' Energy balance corrected values
+  Sample(1, Bowen, IEEE4)
+  Sample(1, LE_corr, IEEE4)
+  Sample(1, ET_corr, IEEE4)
+EndTable
+
+'=========================================================
+' Main Program
+'=========================================================
+BeginProg
+  ' Initialize LI-710 array to NaN
+  Dim j
+  For j = 1 To 9
+    LI710(j) = NaN
+  Next j
+  Bowen = NaN
+  LE_corr = NaN
+  ET_corr = NaN
+
+  Scan(10, Sec, 1, 0)
+    '--- Datalogger housekeeping ---
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    '--- SN-500 Net Radiometer (address 1, every 10 sec) ---
+    SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
+    SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+    SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0)
+
+    '--- HFP01 Soil Heat Flux Plate (SE1 H/L, every 10 sec) ---
+    ' Using differential-style on SE channels: SE1H and SE1L
+    VoltDiff(G, 1, mV50, 1, True, 0, 60, HFP01_MULT, 0)
+
+    '--- LI-710 (address 0, every 30 min) ---
+    If TimeIntoInterval(0, 30, Min) Then
+      ' Trigger new measurement period
+      SDI12Recorder(LI710(), C1, "0", "XT!", 1, 0, -1)
+      ' Request results from previous period
+      SDI12Recorder(LI710(), C1, "0", "M0!", 1, 0, -1)
+      LI710_new = True
+    EndIf
+
+    '--- Calculate energy balance correction ---
+    ' Only recalculate when new LI-710 data arrives
+    If LI710_new Then
+      ' Bowen ratio
+      If LE <> 0 AND LE <> NaN Then
+        Bowen = H / LE
+
+        ' Corrected LE using 30-min avg of Rn and G
+        ' Note: Rn and G here are instantaneous; the DataTable
+        ' averages will be used in post-processing for better accuracy.
+        ' This gives a real-time estimate.
+        If (1 + Bowen) <> 0 Then
+          LE_corr = (Rn - G) / (1 + Bowen)
+          ' Convert LE_corr to ET_corr (mm per 30 min)
+          ' LE = lambda * ET, lambda ~ 2.45 MJ/kg for water
+          ' ET(mm/30min) = LE(W/m2) * 1800(s) / 2.45e6(J/kg)
+          ET_corr = LE_corr * 1800 / 2450000
+        Else
+          LE_corr = NaN
+          ET_corr = NaN
+        EndIf
+      Else
+        Bowen = NaN
+        LE_corr = NaN
+        ET_corr = NaN
+      EndIf
+      LI710_new = False
+    EndIf
+
+    '--- Store data ---
+    CallTable Table30min
+
+  NextScan
+EndProg
