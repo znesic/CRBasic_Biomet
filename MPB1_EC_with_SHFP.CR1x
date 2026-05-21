@@ -1,0 +1,554 @@
+'ATTENTION: THE PCCARD IS COMPLETELY ERASED WHEN THE PROGRAM ON THE CR5000 IS
+'COMPILED. PLEASE MAKE SURE THAT ALL DATA ON THE CARD IS TRANSFERED TO A
+'COMPUTER BEFORE COMPILING A PROGRAM.
+
+' file: MPB1_EC.CR1
+'
+' File created:							Sep  9, 2006
+' Last modification     		Aug 17, 2022
+'
+' Based on program used by Laval University and modifications done by Joe Kidston
+'
+'
+
+'Revisions (newest first):
+'
+' Aug 17, 2022 (Z)
+'   - Added 3 soil heatflux plates sampled in the slow table every 5 minutes.
+'   - changed the frequency of the slowsequence from 60s to 300s
+' Mar 15, 2021 (Z)
+'   - Converted CR1000 program to CR1000x
+'   - increased sampling frequency from 10Hz to 20 Hz
+'   - changed card output:
+'        - using TableFile which enables full use of 16GB MicroSD cards
+'          (before CR1000 was limited to 2GB table size)
+'   - Moved some slow sampling statements to SlowSequence
+' June 12, 2009 (Z)
+' 	- Moved EDDY_Tc alias from tc_temp(3) to tc_temp(1) (also moved down one spot IRGA_Tc1/2)
+'   - Reduced the number of tc-s to 1 (summer mode)
+'	- Increased the sampling frequency to 10 Hz (100ms)
+' Sep 17, 2008 (Zoran)
+'   - Massive changes.  Many tables removed.  All delays remove.
+'   - Fixed Tc measurement resolution (from 25mV to 2.5mV)
+'
+' Aug 6, 2008
+'		- set numOfTCs to 3 (1 for sonic, 2 for licor). NEED to set sampling frequency to 5 Hz.
+' Sep 18, 2007
+'		- changed data format for record numbers from FP2 to IEEE4 (numbers were overranging)
+'		- reduced the voltage range for TCs from 25mV (?!) to 2.5mV
+' Sep 17, 2007
+'		- reduced the number of TC to 1.  Removed variable NumOfTCs. Removed all tc arrays.
+'     The only thermocouple left is Eddy_Tc.  Adjusted the outputs to match.
+' 	- changed variable day to dayX to enable compiling of the program with LoggerNet 3.4
+'   - added outputing of record numbers to the slow table
+' Mar 26, 2007
+'		- Tried to: Add an IFF statement for selecting the number of
+'               Thermocouples for MPB1 and MPB2.
+'     It failed because I couldn't do the selective aliasing of the TC channels
+'     (you cannont have 6 aliases and then reduce the number of channels to 1)
+'   - Increased the sampling frequency from 5 Hz (200ms) to 10 Hz (100ms)
+' Mar  1, 2007
+'	- Removed flags 8 and 9.  They were not used with CR1000
+'	- fixed the problem with disable_flag_on.  It filtered all data when CO2 > 0.75
+'     which removed all the covariances from data table "comp_cov" (all numbers were set
+'     to NAN).
+' Feb 22, 2007
+'	- Increased the number of TCs to 6 (5 for LI-7500 and 1 for Tair_EC)
+'   - Made CSAT_OPT dependant on scan_interval
+'   - Changed all imput parameters for CSAT3 and CS7500 instructions to constants
+'   - Added basic stats output for all variables (avg,min,max,std,cov)
+'   - Output important covariances (three tables)
+'
+' Dec 7, 2006
+'  - removed flux calculations (Z)
+' Nov 27, 2006
+'  - Removed all referencies to climate measurements. (Z)
+'  - Added high frequency TC measurements for LI-7500
+'  - Changed sampling frequency to winter mode (5 Hz)
+' Oct 4, 2006 (Zoran)
+'  - fixed the bug with storring of tipping bucket numbers.  The output statement needs
+'    to totalize not sample!
+' Sep 9, 2006 (Zoran)
+'  - changed the way the PC Card is used: switched from "fill and stop" method of using
+'    the card to "ring memory".
+'  - documented the current wiring at MPB1 site (Kennedy Siding)
+'  - reduced the number of HF TC-s from 3 to 1 to provide some space for TC
+'  - Added program for two quantum sensors (DE channels #4 and #5)
+'  - Added program for the tipping bucket (Pulse channel #1)
+'  - Added proper battery voltage measurements and max output.
+'
+
+' Resource usage:
+'
+' DE #1 H  EddyTc
+' DE #1 L  saa
+' DE #2 H  Irga_Tc1
+' DE #2 L  saa
+' DE #3 H  Irga_Tc2
+' DE #3 L  saa
+' DE #4 H
+' DE #4 L
+' DE #5 H  SHFP G242
+' DE #5 L  saa
+' DE #6 H  SHFP G243
+' DE #6 L  saa
+' DE #7 H  SHFP F246
+' DE #7 L  saa
+' DE #8 H
+' DE #8 L
+
+' Control ports:
+' C1
+' C2
+' C3
+' C4
+
+' SDM Ports used for LI7500 and CSAT3
+' SDM data
+' SDM clock
+' SDM enable
+
+' Power 12V
+' 1 -
+
+' Pulse
+' P1 -
+' P2 -
+
+
+
+'***********Wiring
+
+'CSAT3 - SDM Address 3
+'C1:   SDM data (green)
+'C2:   SDM clock (white)
+'C3:   SDM enable (brown)
+'G:     Power reference (black)
+'         Shield (clear)
+
+'LI-7500 - SDM Address 7
+'C1:   SDM data (gray)
+'C2:   SDM clock (blue)
+'C3:   SDM enable (brown)
+'G:     SDM reference (black)
+'        Earth ground (white)
+
+
+'Fine wire thermocouple
+'H1 : Temperature signal (purple)
+'L1 : Tempereature reference (red)
+'AG:  shield
+
+'*******Constants and Variables***********
+Const scan_interval = 50    ' (ms) This changes csat_opt too!
+Const storeMemory = 4000   ' how many 30 minute values are to be stored in CR1000 (48/day)
+Const storeCard = 9000   ' how many 30 minute values are to be stored in CR1000 (48/day)
+
+
+' CSAT3
+'Const currentSite = 1           ' 1 - KS,  2 - CR
+Const csat_opt = 1000/ scan_interval 'Configure Csat3 to match scan_interval
+Const csat_delay=3 'Need a 2 scan additional delay for csat data to synchronize with Irga
+Const CSAT_SDM = 3					 ' CSAT3 SDM address
+Const CSAT_CMD = 91					 ' Output wind and temperature
+' IRGA 7500
+Const IRGA_SDM = 7
+Const IRGA_CMD = 4					' Output all variables (11 variables)
+
+' Thermocouples
+Const numOfTCs = 1
+
+Const tctemp_delay = 5
+Const sdm_par =60 ' was 60 zoran July 28, 2006
+
+'Constants used to calculate saturation vapour pressure
+Const A_0 = 6.107799961
+Const A_1 = 4.436518521e-1
+Const A_2 = 1.428945805e-2
+Const A_3 = 2.650648471e-4
+Const A_4 = 3.031240396e-6
+Const A_5 = 2.034080948e-8
+Const A_6 = 6.136820929e-11
+
+' Calibration constants for soil heatflux plates
+Const multG242 = 70.8898
+Const multG243 = 66.1449
+Const multF246 = 65.9905
+
+'Constants used to calculate fluxes
+Const cp = 1010  'J/kg K
+Const lv = 2440   ' J/g
+
+Const Yes = -1
+Const No = 0
+
+'Ccat3 variables with no delay
+Public csat_in(5)
+Alias csat_in(1) = u_wind
+Alias csat_in(2) = v_wind
+Alias csat_in(3) = w_wind
+Alias csat_in(4) = Tsonic
+Alias csat_in(5) = Sdiag
+Units u_wind = mps
+Units v_wind = mps
+Units w_wind = mps
+Units Tsonic = degK
+
+'Csat3 variables with 2 (pipeline) + 2 scan (4 scans total) delay
+'Public csat_data_delay(5)
+
+'Irga variables (Irga is set to a 401.054 msec delaywhich gives a 4 scan + 1.054ms delay at 10Hz)
+Public Irga_in(11)
+Alias Irga_in(1) = CO2
+Alias Irga_in(2) = H2O
+Alias Irga_in(5) = Irga_P
+Alias Irga_in(6) = Irga_T
+Alias Irga_in(9) = Idiag
+Alias Irga_in(10) = Bandwidth
+Alias Irga_in(11) = Idelay
+Units CO2 = mmol/m^3
+Units H2O = mmol/m^3
+Units Irga_P = kPa
+Units Irga_T = degC
+
+
+'Variable used to measure Tc_temp
+Public tc_temp(10)
+Units tc_temp =degC
+
+Alias tc_temp(1) = Eddy_Tc
+Alias tc_temp(2) = IRGA_tc1
+Alias tc_temp(3) = IRGA_tc2
+
+'Variable to store SHFP measurements
+Public SHFP(3)
+Units SHFP = W/m2
+Alias SHFP(1) = SHFP_G242
+Alias SHFP(2) = SHFP_G243
+Alias SHFP(3) = SHFP_F246
+
+Public CurrentRecord
+Public OldRecord
+Public HHourRecords
+
+'Variable used to delay Tc_Temp by four scans
+'Public Tc_Data_Delay
+
+'Array used to calculate covariances using delayed csat measurements
+Public cov_in(5)
+Alias cov_in(1) = CO2_cov
+Alias cov_in(2) = H2O_cov
+Alias cov_in(3) = u_wind_cov
+Alias cov_in(4) = v_wind_cov
+Alias cov_in(5) = w_wind_cov
+'Alias cov_in(6) = Tsonic_cov
+
+'Array used to calculate covariances between wind and sonic temperature
+Public cov_3_in(4)
+Alias cov_3_in(1) = Tsonic_cov
+Alias cov_3_in(2) = u_wind_3_cov
+Alias cov_3_in(3) = v_wind_3_cov
+Alias cov_3_in(4) = w_wind_3_cov
+
+'Array used to calculate covariances between wind and thermocouple temperature
+Public cov_4_in(4)
+Alias cov_4_in(1) = Tc_Temp_cov
+Alias cov_4_in(2) = u_wind_4_cov
+Alias cov_4_in(3) = v_wind_4_cov
+Alias cov_4_in(4) = w_wind_4_cov
+
+
+
+Public batt_volt
+Units batt_volt = V
+
+'*****Calculated Flux Variables*******
+'Public Fc          'CO2 flux
+'Units Fc = g/m^2/s
+'Public LE          'Latent heat flux
+'Units LE = j/m^2/s
+'Public H            'Sensible heat flux
+'Units H = j/m^2/s
+'Public H_tc            'Sensible heat flux
+'Units H_tc = j/m^2/s
+'Public Tau        'Momentum flux
+'Units Tau = kg/m^2/s
+'Public u_star
+'Units u_star = m/s
+
+'Covariances
+'Public cov_out(21)
+Public cov_out(15)
+Alias cov_out(1) = CO2_CO2
+Alias cov_out(2) = CO2_H2O
+Alias cov_out(3) = CO2_u
+Alias cov_out(4) = CO2_v
+Alias cov_out(5) = CO2_w
+Alias cov_out(6) = H2O_H2O
+Alias cov_out(7) = H2O_u
+Alias cov_out(8) = H2O_v
+Alias cov_out(9) = H2O_w
+Alias cov_out(10) = u_u
+Alias cov_out(11) = u_v
+Alias cov_out(12) = u_w
+Alias cov_out(13) = v_v
+Alias cov_out(14) = v_w
+Alias cov_out(15) = w_w
+
+Public cov_3_out(10)
+Alias cov_3_out(1) = Ts_Ts
+Alias cov_3_out(2) = Ts_u
+Alias cov_3_out(3) = Ts_v
+Alias cov_3_out(4) = Ts_w
+
+Public cov_4_out(10)
+Alias cov_4_out(1) = Tc_Temp_Tc_Temp
+Alias cov_4_out(2) = Tc_Temp_u
+Alias cov_4_out(3) = Tc_Temp_v
+Alias cov_4_out(4) = Tc_Temp_w
+
+'******Diagnostic Variables, Flags and Status variables******************
+
+Public ref_temp
+Units ref_temp = deg. C
+
+Public watchdog
+
+Public PCcard_free
+Units PCcard_free = bytes
+
+Public memory
+Units memory = bytes
+
+Public real_time(9)
+Alias real_time(1) = year
+Alias real_time(2) = month
+Alias real_time(3) = dayX
+Alias real_time(4) = hours
+Alias real_time(5) = minutes
+Alias real_time(6) = seconds
+Alias real_time(7) = microseconds
+Alias real_time(8) = weekday
+Alias real_time(9) = jday
+
+Public Hours_Mins
+
+Public rsec(1)
+Public rmsec(1)
+
+
+Public  Result(1)
+'********Dimension Statements
+
+'CL***** The next two variables are not used
+
+
+'Dim Idiag_2(1)
+'Dim hex_number     'used to break down csat diagnostic bits
+'Dim delays_loaded(2)
+Dim j
+'Dim k
+'Dim mult(6)
+'Dim scan_count(2)
+
+'Dim Transfer (1)
+
+Dim hours_tmp
+
+'Data Tables
+
+'Data table containing raw high frequency data (csat3 and irga)
+
+DataTable (RawHF,true,-1)
+    DataInterval (0,scan_interval,mSec,-10)
+    TableFile ("CRD:MPB1_HF",64,-1,0,30,Min,0,0) 'option 64 is TOB3 format
+    Sample (1,jday,FP2)
+    Sample (1,Hours_Mins,FP2)
+    Sample(1,rsec,FP2)
+    Sample (2,Irga_in(1),IEEE4)
+    Sample(1,Irga_in(5),IEEE4)
+    Sample(1,Irga_in(9),IEEE4)
+    Sample (5,csat_in(1),IEEE4)
+    Sample(numOfTCs,tc_temp(1),IEEE4)
+EndTable
+
+
+'Data table containing 30 min diagnostics for csat and irga as well as the status of the PC Card
+DataTable(Diag30m,true,storeMemory)
+    DataInterval(0,30,Min,-2)
+    '   Totalize(3,disable_flag_on,FP2,0)
+    Sample(1,PCcard_free,IEEE4)
+    Sample(1,memory,IEEE4)
+    Sample(1,watchdog,FP2)
+    Sample(1,Result,FP2)
+EndTable
+
+'Data table used to compute the 30 min covariances
+DataTable(comp_cov,true,storeMemory)
+    DataInterval(0,30,min,-2)
+    CardOut(1,storeCard)
+    Covariance(5,cov_in(1),IEEE4,false,15)
+EndTable
+
+'Data table used to compute the 30min covariances for wind and sonic temperature
+DataTable(Tscov,true,storeMemory)
+    DataInterval(0,30,min,2)
+    CardOut(1,storeCard)
+    Covariance(4,cov_3_in(1),IEEE4,false,10)
+EndTable
+
+'Data table used to compute the 30 min covariances for wind and Fine wire thermocouple  temperature
+DataTable(Tc_cov,true,storeMemory)
+    DataInterval(0,30,min,2)
+    CardOut(1,storeCard)
+    Covariance(4,cov_4_in(1),IEEE4,false,10)
+EndTable
+
+'Data table used to store the 30 min SHFP data
+DataTable(tblSHFP,true,storeMemory)
+    DataInterval(0,30,min,2)
+    CardOut(1,storeCard)
+    Average(3,SHFP,IEEE4,0)
+    Minimum(3,SHFP,IEEE4,0,0)
+    Maximum(3,SHFP,IEEE4,0,0)
+    StdDev(3,SHFP,IEEE4,0)
+EndTable
+
+
+'Data table used to store the 30 min data
+DataTable(flux_30m,true,storeMemory)' store 180 days of data
+    DataInterval(0,30,min,-2)
+    CardOut(1,storeCard)
+    Sample (1,year,FP2)
+    Sample(1,jday,FP2)
+    Sample (1,Hours_Mins,FP2)
+    Average(1,batt_volt,FP2,0)
+    Minimum(1,batt_volt,FP2,0,0)
+    Maximum(1,batt_volt,FP2,0,0)
+    StdDev(1,batt_volt,FP2,0)
+    Average(1,ref_temp,FP2,0)
+    Minimum(1,ref_temp,FP2,0,0)
+    Maximum(1,ref_temp,FP2,0,0)
+    StdDev(1,ref_temp,FP2,0)
+    Average(5,csat_in(1),FP2,0)
+    Minimum(5,csat_in(1),FP2,0,0)
+    Maximum(5,csat_in(1),FP2,0,0)
+    StdDev(5,csat_in(1),FP2,0)
+    Average(11,Irga_in(1),FP2,0)
+    Minimum(11,Irga_in(1),FP2,0,0)
+    Maximum(11,Irga_in(1),FP2,0,0)
+    StdDev(11,Irga_in(1),FP2,0)
+    Average(numOfTCs,tc_temp(1),FP2,0)
+    Minimum(numOfTCs,tc_temp(1),FP2,0,0)
+    Maximum(numOfTCs,tc_temp(1),FP2,0,0)
+    StdDev(numOfTCs,tc_temp(1),FP2,0)
+    Sample(1,CurrentRecord,IEEE4)
+    Sample(1,OldRecord,IEEE4)
+    Sample(1,HHourRecords,IEEE4)
+EndTable
+
+'=============================================================
+'  Program starts here
+'=============================================================
+
+BeginProg
+    'Calculate fluxes and save raw data on compile
+    'Set all csat3 and irga variables to NaN
+    For j = 1 To 5
+        csat_in(j) = NaN
+    Next j
+    For j = 1 To 11
+        Irga_in(j) = NaN
+    Next j
+
+    ' Measure CSAT and LI-7500 data
+    SDMSpeed (sdm_par)
+    Scan (scan_interval,mSec,15,0)
+        CSAT3 (csat_in(1),1,CSAT_SDM,CSAT_CMD,csat_opt)
+        CS7500 (Irga_in(1),1,IRGA_SDM,IRGA_CMD)
+
+        'Measure fine wire thermocouple
+        PanelTemp (ref_temp,250)
+        TCDiff (tc_temp(),numOfTCs,mV200,1,TypeE,ref_temp,True,0,15000,1.0,0)
+
+
+        RealTime (real_time)
+        hours_tmp=hours*100
+        Hours_Mins=hours_tmp+minutes
+        rmsec=real_time(7)/1000000
+        rsec=real_time(6)+rmsec
+
+
+        'Load  tables containing raw high and low frequency data and system diagnostics
+        CallTable RawHF
+        CurrentRecord = RawHF.record
+        HHourRecords = CurrentRecord - OldRecord
+
+        'Set file marks to break up high and low frequency data into 30 min files
+        If (real_time( 5) = 29  AND real_time(6) = 59 AND real_time(7) >= 900000)
+            FileMark(RawHF)
+            OldRecord = CurrentRecord
+        EndIf
+        If (real_time(5) =59 AND real_time(6) = 59 AND real_time(7) >= 900000)
+            FileMark(RawHF)
+            OldRecord = CurrentRecord
+        EndIf
+
+        ' Load array used to calculate covariances
+
+        cov_in(1) = CO2
+        cov_in(2) = H2O
+        cov_in(3) = u_wind
+        cov_in(4) = v_wind
+        cov_in(5) = w_wind
+
+        cov_3_in(1)=Tsonic
+        cov_3_in(2)=u_wind
+        cov_3_in(3)=v_wind
+        cov_3_in(4)=w_wind
+
+        cov_4_in(1)=Eddy_Tc
+        cov_4_in(2)=u_wind
+        cov_4_in(3)=v_wind
+        cov_4_in(4)=w_wind
+
+        '*****************Calculate Fluxes*******************************************
+        CallTable comp_cov
+        GetRecord(cov_out(1),comp_cov,1)
+
+        CallTable Tscov
+        GetRecord(cov_3_out(1),Tscov,1)
+
+        CallTable Tc_cov
+        GetRecord(cov_4_out(1),Tc_cov,1)
+
+        CallTable flux_30m
+        CallTable diag30m
+        CallTable tblSHFP
+
+        'Add file marks to divide flux table into daily files
+        If (real_time(4) = 23 AND real_time( 5) = 59  AND real_time(6) = 59 AND real_time(7) >= 900000)
+            FileMark(flux_30m)
+        EndIf
+
+
+    NextScan
+    
+    '=======================================================
+    SlowSequence
+    Scan(300,Sec,2,0)
+        '=======================================
+        'Sample low frequency sensors
+        '=======================================
+        'Get info from status table
+        Battery(batt_volt)										' Changed by Zoran, Sep 11, 2006
+        PCcard_free=Status.CardBytesFree(1,1)
+        memory=Status.MemoryFree(1,1)
+        watchdog=Status.WatchdogErrors(1,1)
+        VoltDiff (SHFP,3,mV5000,5,True ,0,60,1.0,0)
+        SHFP_G242 = SHFP_G242 * multG242
+        SHFP_G243 = SHFP_G243 * multG243
+        SHFP_F246 = SHFP_F246 * multF246
+    NextScan
+EndProg
+
