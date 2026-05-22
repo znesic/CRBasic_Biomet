@@ -1,0 +1,273 @@
+'=============================================
+' Integrated Sensor Program
+' Datalogger: CR1000X
+' Author: Shelly (Xuanyu Bao)
+' Date: May 2026
+'
+' Program overview:
+'   Main scan runs every 10 seconds.
+'   Sensors feed into two output tables:
+'
+'   FAST TABLE (FastTable_30m) - 30-min statistics
+'   -----------------------------------------------
+'   SN-500 Net Radiometer
+'     - SDI-12 Address 1, Port C1
+'     - Sampled every 10 sec via M! command
+'     - 180 data points per 30-min window
+'     - Outputs: Avg, Min, Max, StdDev
+'
+'   Soil Heat Flux Plates (x4)
+'     - SHF_A, SHF_B, SHF_C: simple plates on Diff 1, 2, 3
+'     - SHF_Ref (HFP01): reference plate on Diff 4
+'     - All sampled every 10 min via VoltDiff
+'     - Outputs: individual + average of all 4
+'
+'   5TM Soil Moisture & Temperature
+'     - SDI-12 Address G, Port C1
+'     - Sampled every 10 min
+'
+'   SLOW TABLE (SlowTable_30m) - 30-min sample
+'   -----------------------------------------------
+'   LI-710 Evapotranspiration Sensor
+'     - SDI-12 Address 0, Port C1
+'     - Triggered every 30 min via XT! command
+'     - Outputs: Sample of all 5 data groups
+'
+' Wiring:
+'   C1:   SN-500 SDI-12 data (Address 1)
+'         LI-710 SDI-12 data (Address 0)
+'         5TM SDI-12 data (Address G)
+'   DE1 H/L: SHF_A  (simple plate #1)
+'   DE2 H/L: SHF_B  (simple plate #2)
+'   DE3 H/L: SHF_C  (simple plate #3)
+'   DE4 H/L: SHF_Ref (HFP01, reference plate)
+'=============================================
+
+
+'===============
+' Variables
+'===============
+
+' ---- Datalogger housekeeping ----
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = Deg C
+
+' ---- SN-500 Net Radiometer ----
+Public SN500_M(4)
+Alias SN500_M(1) = SWin
+Alias SN500_M(2) = SWout
+Alias SN500_M(3) = LWin
+Alias SN500_M(4) = LWout
+Units SWin = W/m^2
+Units SWout = W/m^2
+Units LWin = W/m^2
+Units LWout = W/m^2
+
+Public SN500_M1(3)
+Alias SN500_M1(1) = SWnet
+Alias SN500_M1(2) = LWnet
+Alias SN500_M1(3) = Rn
+Units SWnet = W/m^2
+Units LWnet = W/m^2
+Units Rn = W/m^2
+
+Public SWalbedo
+Units SWalbedo = unitless
+
+' ---- Soil Heat Flux Plates ----
+'
+'  ╔══════════════════════════════════════════════════════════════╗
+'  ║  CALIBRATION COEFFICIENTS — CHANGE THESE TO MATCH YOUR     ║
+'  ║  PLATES' ACTUAL CALIBRATION VALUES (units: W m-2 / mV)     ║
+'  ║                                                             ║
+'  ║  The multiplier converts the raw mV signal to W/m^2.       ║
+'  ║  Get each value from your Peltier cooler calibration        ║
+'  ║  (mV vs W/m^2 from reference plate SHF_2).                 ║
+'  ║                                                             ║
+'  ║  Example: if slope = 7.9 W m-2 / mV, set Mult = 7.9       ║
+'  ╚══════════════════════════════════════════════════════════════╝
+'
+'  Diff Ch 1 — Simple plate A (replace SHF_xx with your plate #)
+Const Mult_SHF_A = 7.0       ' <── CHANGE: plate A calibration [W m-2 / mV]
+'  Diff Ch 2 — Simple plate B
+Const Mult_SHF_B = 7.0       ' <── CHANGE: plate B calibration [W m-2 / mV]
+'  Diff Ch 3 — Simple plate C
+Const Mult_SHF_C = 7.0       ' <── CHANGE: plate C calibration [W m-2 / mV]
+'  Diff Ch 4 — HFP01 reference plate (original)
+Const Mult_SHF_Ref = 15.75051 ' <── HFP01 calibration (from manufacturer)
+
+Public SHF_A                   'Soil heat flux - plate A (Diff 1)
+Public SHF_B                   'Soil heat flux - plate B (Diff 2)
+Public SHF_C                   'Soil heat flux - plate C (Diff 3)
+Public SHF_Ref                 'Soil heat flux - HFP01 reference (Diff 4)
+Public SHF_Avg                 'Average of all 4 plates
+Units SHF_A = W/m^2
+Units SHF_B = W/m^2
+Units SHF_C = W/m^2
+Units SHF_Ref = W/m^2
+Units SHF_Avg = W/m^2
+
+' ---- 5TM Soil Moisture & Temperature ----
+Public SDI12_5TM(2)
+Alias SDI12_5TM(1) = Dielectric
+Alias SDI12_5TM(2) = SoilTemp_5TM
+Public VWC
+Units Dielectric = unitless
+Units SoilTemp_5TM = Deg C
+Units VWC = m^3/m^3
+
+' ---- LI-710 Evapotranspiration Sensor ----
+Public LI710A(9)
+Alias LI710A(1) = et_l
+Alias LI710A(2) = le_l
+Alias LI710A(3) = h_l
+Alias LI710A(4) = vpd_l
+Alias LI710A(5) = pa_l
+Alias LI710A(6) = ta_l
+Alias LI710A(7) = rh_l
+Alias LI710A(8) = seq_l
+Alias LI710A(9) = diag_l
+Units et_l = mm
+Units le_l = W/m^2
+Units h_l = W/m^2
+Units vpd_l = kPa
+Units pa_l = kPa
+Units ta_l = C
+Units rh_l = %
+Units seq_l = count
+Units diag_l = Dimensionless
+
+Public LI710B(9)
+Public LI710C(8)
+Public LI710D(8)
+Public LI710E(3)
+
+
+'===============
+' Data Tables
+'===============
+
+' ---- FAST TABLE ----
+DataTable(FastTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+
+  ' -- SN-500: Averages --
+  Average(1, SWin, IEEE4, False)
+  Average(1, SWout, IEEE4, False)
+  Average(1, LWin, IEEE4, False)
+  Average(1, LWout, IEEE4, False)
+  Average(1, SWnet, IEEE4, False)
+  Average(1, LWnet, IEEE4, False)
+  Average(1, Rn, IEEE4, False)
+  Average(1, SWalbedo, IEEE4, False)
+
+  ' -- SN-500: Min/Max --
+  Minimum(1, SWin, IEEE4, False, False)
+  Maximum(1, SWin, IEEE4, False, False)
+  Minimum(1, SWout, IEEE4, False, False)
+  Maximum(1, SWout, IEEE4, False, False)
+  Minimum(1, LWin, IEEE4, False, False)
+  Maximum(1, LWin, IEEE4, False, False)
+  Minimum(1, LWout, IEEE4, False, False)
+  Maximum(1, LWout, IEEE4, False, False)
+  Minimum(1, Rn, IEEE4, False, False)
+  Maximum(1, Rn, IEEE4, False, False)
+
+  ' -- SN-500: Standard Deviation --
+  StdDev(1, SWin, IEEE4, False)
+  StdDev(1, SWout, IEEE4, False)
+  StdDev(1, LWin, IEEE4, False)
+  StdDev(1, LWout, IEEE4, False)
+  StdDev(1, Rn, IEEE4, False)
+
+  ' -- Soil Heat Flux: individual plates --
+  Average(1, SHF_A, IEEE4, False)
+  Average(1, SHF_B, IEEE4, False)
+  Average(1, SHF_C, IEEE4, False)
+  Average(1, SHF_Ref, IEEE4, False)
+  Minimum(1, SHF_A, IEEE4, False, False)
+  Maximum(1, SHF_A, IEEE4, False, False)
+  Minimum(1, SHF_B, IEEE4, False, False)
+  Maximum(1, SHF_B, IEEE4, False, False)
+  Minimum(1, SHF_C, IEEE4, False, False)
+  Maximum(1, SHF_C, IEEE4, False, False)
+  Minimum(1, SHF_Ref, IEEE4, False, False)
+  Maximum(1, SHF_Ref, IEEE4, False, False)
+
+  ' -- Soil Heat Flux: 4-plate average --
+  Average(1, SHF_Avg, IEEE4, False)
+
+  ' -- Datalogger housekeeping --
+  Average(1, BattV, FP2, False)
+  Average(1, PTemp_C, FP2, False)
+  Minimum(1, BattV, FP2, False, False)
+
+  ' -- 5TM: Avg, Min, Max, StdDev --
+  Average(1, VWC, IEEE4, False)
+  Average(1, SoilTemp_5TM, IEEE4, False)
+  Average(1, Dielectric, IEEE4, False)
+  Minimum(1, VWC, IEEE4, False, False)
+  Maximum(1, VWC, IEEE4, False, False)
+  StdDev(1, VWC, IEEE4, False)
+EndTable
+
+' ---- SLOW TABLE ----
+DataTable(SlowTable_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+  Sample(9, LI710A, IEEE4)
+  Sample(9, LI710B, IEEE4)
+  Sample(8, LI710C, IEEE4)
+  Sample(8, LI710D, IEEE4)
+  Sample(3, LI710E, IEEE4)
+EndTable
+
+
+'===============
+' Main Program
+'===============
+BeginProg
+  Scan(10, Sec, 1, 0)
+
+    '--- Datalogger housekeeping ---
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    '--- SN-500: sampled every scan (every 10 sec) ---
+    SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
+    SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+    SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0, -1)
+
+    '--- Soil Heat Flux Plates: sampled every 10 minutes ---
+    '    3 simple plates (Diff 1-3) + HFP01 reference (Diff 4)
+    If TimeIntoInterval(0, 10, Min) Then
+      VoltDiff(SHF_A, 1, mV200, 1, True, 0, 60, Mult_SHF_A, 0)     'Diff Ch 1
+      VoltDiff(SHF_B, 1, mV200, 2, True, 0, 60, Mult_SHF_B, 0)     'Diff Ch 2
+      VoltDiff(SHF_C, 1, mV200, 3, True, 0, 60, Mult_SHF_C, 0)     'Diff Ch 3
+      VoltDiff(SHF_Ref, 1, mV200, 4, True, 0, 60, Mult_SHF_Ref, 0) 'Diff Ch 4 (HFP01)
+      SHF_Avg = (SHF_A + SHF_B + SHF_C + SHF_Ref) / 4
+    EndIf
+
+    '--- 5TM: sampled every 10 minutes ---
+    If TimeIntoInterval(0, 10, Min) Then
+      SDI12Recorder(SDI12_5TM(), C1, "G", "M!", 1.0, 0, -1)
+      VWC = 4.3E-6*Dielectric^3 - 5.5E-4*Dielectric^2 + 2.92E-2*Dielectric - 5.3E-2
+    EndIf
+
+    '--- LI-710: triggered every 30 minutes ---
+    If TimeIntoInterval(0, 30, Min) Then
+      SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+      SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+      SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+      SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+      SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+      SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+    EndIf
+
+    '--- Output to tables ---
+    CallTable FastTable_30m
+    CallTable SlowTable_30m
+
+  NextScan
+EndProg
