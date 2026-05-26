@@ -55,9 +55,10 @@ Units BattV = Volts
 Units PTemp_C = Deg C
 ' ---- Modem Power Control ----
 Const ModemOnMin = 5
-Const ModemInterval = 60
+Const ModemInterval = 30
 Public ModemPwr As Boolean
 Public ModemOverride As Boolean  'open modem when override is True, regardless of time
+Public RunScan As Boolean      'run the main program when set to true
 ' ---- SN-500 Net Radiometer ----
 Public SN500_M(4)
 Alias SN500_M(1) = SWin
@@ -232,7 +233,13 @@ EndTable
 ' Main Program
 '===============
 BeginProg
-  SW12(SW12_1, 1, 0)  'power off the modem at startup
+  RunScan = False               'modem open
+
+  Do While RunScan = False
+    Delay(1, 1, Sec)            'wait for modem to open and stabilize
+  Loop
+
+  SW12(SW12_1, 1, 0)            'turn off modem 
   Scan(10, Sec, 1, 0)
 
     '--- Datalogger housekeeping ---
