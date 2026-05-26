@@ -53,6 +53,10 @@ Public BattV
 Public PTemp_C
 Units BattV = Volts
 Units PTemp_C = Deg C
+' ---- Modem Power Control ----
+Const ModemOnMin = 5
+Const ModemInterval = 60
+Public ModemPwr As Boolean
 
 ' ---- SN-500 Net Radiometer ----
 Public SN500_M(4)
@@ -228,6 +232,7 @@ EndTable
 ' Main Program
 '===============
 BeginProg
+  SW12(SW12_1, 1, 0)  'power off the modem at startup
   Scan(10, Sec, 1, 0)
 
     '--- Datalogger housekeeping ---
@@ -263,6 +268,17 @@ BeginProg
       SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
       SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
       SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+    EndIf
+
+    '--- Modem Power Control via SW12 ---
+    If TimeIntoInterval(0, ModemInterval, Min) Then
+      SW12(SW12_1, 0, 0)      'turing on the modem
+      ModemPwr = True
+    EndIf
+
+    If TimeIntoInterval(ModemOnMin, ModemInterval, Min) Then
+      SW12(SW12_1, 1, 0)      'turning off the modem after ModemOnMin minutes
+      ModemPwr = False
     EndIf
 
     '--- Output to tables ---
