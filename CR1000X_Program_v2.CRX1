@@ -57,7 +57,7 @@ Units PTemp_C = Deg C
 Const ModemOnMin = 5
 Const ModemInterval = 60
 Public ModemPwr As Boolean
-
+Public ModemOverride As Boolean  'open modem when override is True, regardless of time
 ' ---- SN-500 Net Radiometer ----
 Public SN500_M(4)
 Alias SN500_M(1) = SWin
@@ -271,14 +271,18 @@ BeginProg
     EndIf
 
     '--- Modem Power Control via SW12 ---
-    If TimeIntoInterval(0, ModemInterval, Min) Then
-      SW12(SW12_1, 0, 0)      'turing on the modem
+    If ModemOverride Then
+      SW12(SW12_1, 0, 0)        'Open modem power whenever override is True
       ModemPwr = True
-    EndIf
-
-    If TimeIntoInterval(ModemOnMin, ModemInterval, Min) Then
-      SW12(SW12_1, 1, 0)      'turning off the modem after ModemOnMin minutes
-      ModemPwr = False
+    Else
+      If TimeIntoInterval(0, ModemInterval, Min) Then
+        SW12(SW12_1, 0, 0)
+        ModemPwr = True
+      EndIf
+      If TimeIntoInterval(ModemOnMin, ModemInterval, Min) Then
+        SW12(SW12_1, 1, 0)
+        ModemPwr = False
+      EndIf
     EndIf
 
     '--- Output to tables ---
