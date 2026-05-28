@@ -54,11 +54,14 @@ Public PTemp_C
 Units BattV = Volts
 Units PTemp_C = Deg C
 ' ---- Modem Power Control ----
-const ModemOnMin = 5
-Const ModemInterval = 30
+Public ModemOnMin As Long
+Public ModemInterval As Long
 Public ModemPwr_OFF As Boolean
 Public ModemOverride As Boolean  'open modem when override is True, regardless of time
+Public ModemOverrideTimer As Long
+Public ModemOverrideMax As Long
 Public RunScan As Boolean      'run the main program when set to true
+
 ' ---- SN-500 Net Radiometer ----
 Public SN500_M(4)
 Alias SN500_M(1) = SWin
@@ -233,9 +236,13 @@ EndTable
 ' Main Program
 '===============
 BeginProg
-  RunScan = False               'modem open
+  RunScan = False               'don't run scan until setup is complete
   ModemPwr_OFF = false
   ModemOverride = true
+  ModemOverrideTimer = 0
+  ModemOverrideMax = 10800         'max override time 3 hours (10800 sec)
+  ModemOnMin = 5
+  ModemInterval = 30
   
   SW12(SW12_1, ModemPwr_OFF, 0)            'turn off modem 
   Scan(10, Sec, 1, 0)
@@ -243,41 +250,48 @@ BeginProg
     '--- Datalogger housekeeping ---
     Battery(BattV)
     PanelTemp(PTemp_C, 60)
+    If RunScan Then
+      '--- SN-500: sample every 10 sec via M! command ---
+       SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
+       SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+       SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0, -1)
 
-    '--- SN-500: sampled every scan (every 10 sec) ---
-    SDI12Recorder(SN500_M(), C1, "1", "M!", 1, 0, -1)
-    SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
-    SDI12Recorder(SWalbedo, C1, "1", "M4!", 1, 0, -1)
+      '--- Soil Heat Flux Plates: sampled every 10 minutes ---
+      '    3 simple plates (Diff 1-3) + HFP01 reference (Diff 4)
+      If TimeIntoInterval(0, 10, Min) Then
+        VoltDiff(SHF_A, 1, mV200, 1, True, 0, 60, Mult_SHF_A, 0)     'Diff Ch 1
+        VoltDiff(SHF_B, 1, mV200, 2, True, 0, 60, Mult_SHF_B, 0)     'Diff Ch 2
+        VoltDiff(SHF_C, 1, mV200, 3, True, 0, 60, Mult_SHF_C, 0)     'Diff Ch 3
+        VoltDiff(SHF_Ref, 1, mV200, 4, True, 0, 60, Mult_SHF_Ref, 0) 'Diff Ch 4 (HFP01)
+        SHF_Avg = (SHF_A + SHF_B + SHF_C + SHF_Ref) / 4
+      EndIf
 
-    '--- Soil Heat Flux Plates: sampled every 10 minutes ---
-    '    3 simple plates (Diff 1-3) + HFP01 reference (Diff 4)
-    If TimeIntoInterval(0, 10, Min) Then
-      VoltDiff(SHF_A, 1, mV200, 1, True, 0, 60, Mult_SHF_A, 0)     'Diff Ch 1
-      VoltDiff(SHF_B, 1, mV200, 2, True, 0, 60, Mult_SHF_B, 0)     'Diff Ch 2
-      VoltDiff(SHF_C, 1, mV200, 3, True, 0, 60, Mult_SHF_C, 0)     'Diff Ch 3
-      VoltDiff(SHF_Ref, 1, mV200, 4, True, 0, 60, Mult_SHF_Ref, 0) 'Diff Ch 4 (HFP01)
-      SHF_Avg = (SHF_A + SHF_B + SHF_C + SHF_Ref) / 4
-    EndIf
+      '--- 5TM: sampled every 10 minutes ---
+      If TimeIntoInterval(0, 10, Min) Then
+        SDI12Recorder(SDI12_5TM(), C1, "G", "M!", 1.0, 0, -1)
+        VWC = 4.3E-6*Dielectric^3 - 5.5E-4*Dielectric^2 + 2.92E-2*Dielectric - 5.3E-2
+      EndIf
 
-    '--- 5TM: sampled every 10 minutes ---
-    If TimeIntoInterval(0, 10, Min) Then
-      SDI12Recorder(SDI12_5TM(), C1, "G", "M!", 1.0, 0, -1)
-      VWC = 4.3E-6*Dielectric^3 - 5.5E-4*Dielectric^2 + 2.92E-2*Dielectric - 5.3E-2
-    EndIf
-
-    '--- LI-710: triggered every 30 minutes ---
-    If TimeIntoInterval(0, 30, Min) Then
-      SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
-      SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
-      SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
-      SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
-      SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
-      SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+      '--- LI-710: triggered every 30 minutes ---
+      If TimeIntoInterval(0, 30, Min) Then
+        SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+        SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+        SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+        SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+        SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+        SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+      EndIf
     EndIf
 
     '--- Modem Power Control via SW12 ---
     If ModemOverride Then
       ModemPwr_OFF = False
+      ModemOverrideTimer = ModemOverrideTimer + 10
+      If ModemOverrideTimer >= ModemOverrideMax Then
+        ModemPwr_OFF = True
+        ModemOverride = False
+        ModemOverrideTimer = 0
+      EndIf
     Else
       If TimeIntoInterval(0, ModemInterval, Min) Then
         ModemPwr_OFF = False
