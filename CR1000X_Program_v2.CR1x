@@ -54,9 +54,9 @@ Public PTemp_C
 Units BattV = Volts
 Units PTemp_C = Deg C
 ' ---- Modem Power Control ----
-Const ModemOnMin = 5
+const ModemOnMin = 5
 Const ModemInterval = 30
-Public ModemPwr As Boolean
+Public ModemPwr_OFF As Boolean
 Public ModemOverride As Boolean  'open modem when override is True, regardless of time
 Public RunScan As Boolean      'run the main program when set to true
 ' ---- SN-500 Net Radiometer ----
@@ -234,12 +234,10 @@ EndTable
 '===============
 BeginProg
   RunScan = False               'modem open
-
-  Do While RunScan = False
-    Delay(1, 1, Sec)            'wait for modem to open and stabilize
-  Loop
-
-  SW12(SW12_1, 1, 0)            'turn off modem 
+  ModemPwr_OFF = false
+  ModemOverride = true
+  
+  SW12(SW12_1, ModemPwr_OFF, 0)            'turn off modem 
   Scan(10, Sec, 1, 0)
 
     '--- Datalogger housekeeping ---
@@ -279,22 +277,19 @@ BeginProg
 
     '--- Modem Power Control via SW12 ---
     If ModemOverride Then
-      SW12(SW12_1, 0, 0)        'Open modem power whenever override is True
-      ModemPwr = True
+      ModemPwr_OFF = False
     Else
       If TimeIntoInterval(0, ModemInterval, Min) Then
-        SW12(SW12_1, 0, 0)
-        ModemPwr = True
+        ModemPwr_OFF = False
       EndIf
       If TimeIntoInterval(ModemOnMin, ModemInterval, Min) Then
-        SW12(SW12_1, 1, 0)
-        ModemPwr = False
+        ModemPwr_OFF = TRUE
       EndIf
     EndIf
 
     '--- Output to tables ---
     CallTable FastTable_30m
     CallTable SlowTable_30m
-
+    SW12(SW12_1, ModemPwr_OFF, 0) ' Set the modem power
   NextScan
 EndProg
