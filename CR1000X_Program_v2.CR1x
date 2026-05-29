@@ -6,9 +6,9 @@
 '
 ' Program overview:
 '   Main scan runs every 10 seconds.
-'   Sensors feed into two output tables:
+'   All sensors feed into one output table:
 '
-'   FAST TABLE (FastTable_30m) - 30-min statistics
+'   Table_30m - 30-min unified output
 '   -----------------------------------------------
 '   SN-500 Net Radiometer
 '     - SDI-12 Address 1, Port C1
@@ -20,14 +20,13 @@
 '     - SHF_A, SHF_B, SHF_C: simple plates on Diff 1, 2, 3
 '     - SHF_Ref (HFP01): reference plate on Diff 4
 '     - All sampled every 10 min via VoltDiff
-'     - Outputs: individual + average of all 4
+'     - Outputs: Avg, Min, Max
 '
 '   5TM Soil Moisture & Temperature
 '     - SDI-12 Address G, Port C1
 '     - Sampled every 10 min
+'     - Outputs: Avg, Min, Max
 '
-'   SLOW TABLE (SlowTable_30m) - 30-min sample
-'   -----------------------------------------------
 '   LI-710 Evapotranspiration Sensor
 '     - SDI-12 Address 0, Port C1
 '     - Triggered every 30 min via XT! command
@@ -157,8 +156,7 @@ Public LI710E(3)
 ' Data Tables
 '===============
 
-' ---- FAST TABLE ----
-DataTable(FastTable_30m, True, -1)
+DataTable(Table_30m, True, -1)
   DataInterval(0, 30, Min, 10)
 
   ' -- SN-500: Averages --
@@ -207,11 +205,6 @@ DataTable(FastTable_30m, True, -1)
   ' -- Soil Heat Flux: 4-plate average --
   Average(1, SHF_Avg, IEEE4, False)
 
-  ' -- Datalogger housekeeping --
-  Average(1, BattV, FP2, False)
-  Average(1, PTemp_C, FP2, False)
-  Minimum(1, BattV, FP2, False, False)
-
   ' -- 5TM: Avg, Min, Max, StdDev --
   Average(1, VWC, IEEE4, False)
   Average(1, SoilTemp_5TM, IEEE4, False)
@@ -219,16 +212,18 @@ DataTable(FastTable_30m, True, -1)
   Minimum(1, VWC, IEEE4, False, False)
   Maximum(1, VWC, IEEE4, False, False)
   StdDev(1, VWC, IEEE4, False)
-EndTable
 
-' ---- SLOW TABLE ----
-DataTable(SlowTable_30m, True, -1)
-  DataInterval(0, 30, Min, 10)
+  ' -- LI-710: all 5 data groups (instantaneous sample) --
   Sample(9, LI710A, IEEE4)
   Sample(9, LI710B, IEEE4)
   Sample(8, LI710C, IEEE4)
   Sample(8, LI710D, IEEE4)
   Sample(3, LI710E, IEEE4)
+
+  ' -- Datalogger housekeeping --
+  Average(1, BattV, FP2, False)
+  Average(1, PTemp_C, FP2, False)
+  Minimum(1, BattV, FP2, False, False)
 EndTable
 
 
@@ -302,8 +297,7 @@ BeginProg
     EndIf
 
     '--- Output to tables ---
-    CallTable FastTable_30m
-    CallTable SlowTable_30m
-    SW12(SW12_1, ModemPwr_OFF, 0) ' Set the modem power
+    CallTable Table_30m
+    SW12(SW12_1, ModemPwr_OFF, 0)
   NextScan
 EndProg
