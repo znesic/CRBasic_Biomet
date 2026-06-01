@@ -17,9 +17,8 @@
 '     - Outputs: Avg, Min, Max, StdDev
 '
 '   Soil Heat Flux Plates (x7)
-'     - SHF_A, SHF_B, SHF_C: simple plates on Diff 1, 2, 3
-'     - SHF_Ref (HFP01): reference plate on Diff 4
-'     - SHF_D, SHF_E, SHF_F: simple plates on Diff 5, 6, 7
+'     - SHF_Ref (HFP01): reference plate on Diff 1
+'     - SHF_ch2..SHF_ch7: simple plates on Diff 2-7
 '     - All sampled every 10 min via VoltDiff
 '     - Outputs: Avg, Min, Max
 '
@@ -37,13 +36,13 @@
 '   C1:   SN-500 SDI-12 data (Address 1)
 '         LI-710 SDI-12 data (Address 0)
 '         5TM SDI-12 data (Address G)
-'   DE1 H/L: SHF_A  (simple plate A)
-'   DE2 H/L: SHF_B  (simple plate B)
-'   DE3 H/L: SHF_C  (simple plate C)
-'   DE4 H/L: SHF_Ref (HFP01, reference plate)
-'   DE5 H/L: SHF_D  (simple plate D)
-'   DE6 H/L: SHF_E  (simple plate E)
-'   DE7 H/L: SHF_F  (simple plate F)
+'   DE1 H/L: SHF_Ref (HFP01, reference plate)
+'   DE2 H/L: SHF_ch2 (simple plate)
+'   DE3 H/L: SHF_ch3 (simple plate)
+'   DE4 H/L: SHF_ch4 (simple plate)
+'   DE5 H/L: SHF_ch5 (simple plate)
+'   DE6 H/L: SHF_ch6 (simple plate)
+'   DE7 H/L: SHF_ch7 (simple plate)
 '=============================================
 
 
@@ -101,36 +100,33 @@ Units SWalbedo = unitless
 '  ║  Example: if slope = 7.9 W m-2 / mV, set Mult = 7.9       ║
 '  ╚══════════════════════════════════════════════════════════════╝
 '
-'  Diff Ch 1 — Simple plate A
-Const Mult_SHF_A   = 7.0        ' <── CHANGE: plate A calibration [W m-2 / mV]
-'  Diff Ch 2 — Simple plate B
-Const Mult_SHF_B   = 7.0        ' <── CHANGE: plate B calibration [W m-2 / mV]
-'  Diff Ch 3 — Simple plate C
-Const Mult_SHF_C   = 7.0        ' <── CHANGE: plate C calibration [W m-2 / mV]
-'  Diff Ch 4 — HFP01 reference plate
-Const Mult_SHF_Ref = 15.75051   ' <── HFP01 calibration (from manufacturer)
-'  Diff Ch 5 — Simple plate D
-Const Mult_SHF_D   = 7.0        ' <── CHANGE: plate D calibration [W m-2 / mV]
-'  Diff Ch 6 — Simple plate E
-Const Mult_SHF_E   = 7.0        ' <── CHANGE: plate E calibration [W m-2 / mV]
-'  Diff Ch 7 — Simple plate F
-Const Mult_SHF_F   = 7.0        ' <── CHANGE: plate F calibration [W m-2 / mV]
+'  All Mult_ are Public — set defaults in BeginProg, editable live via PC400/keyboard.
+'  VoltDiff uses Mult=1 (raw mV); conversion to W/m^2 done by manual multiply below.
+'  Diff Ch 1 — HFP01 reference plate
+Public Mult_SHF_Ref             ' default 15.75051 (manufacturer) — set in BeginProg
+'  Diff Ch 2-7 — Simple plates
+Public Mult_ch2                 ' <── CHANGE: ch2 calibration [W m-2 / mV]
+Public Mult_ch3                 ' <── CHANGE: ch3 calibration [W m-2 / mV]
+Public Mult_ch4                 ' <── CHANGE: ch4 calibration [W m-2 / mV]
+Public Mult_ch5                 ' <── CHANGE: ch5 calibration [W m-2 / mV]
+Public Mult_ch6                 ' <── CHANGE: ch6 calibration [W m-2 / mV]
+Public Mult_ch7                 ' <── CHANGE: ch7 calibration [W m-2 / mV]
 
-Public SHF_A                    'Soil heat flux - plate A (Diff 1)
-Public SHF_B                    'Soil heat flux - plate B (Diff 2)
-Public SHF_C                    'Soil heat flux - plate C (Diff 3)
-Public SHF_Ref                  'Soil heat flux - HFP01 reference (Diff 4)
-Public SHF_D                    'Soil heat flux - plate D (Diff 5)
-Public SHF_E                    'Soil heat flux - plate E (Diff 6)
-Public SHF_F                    'Soil heat flux - plate F (Diff 7)
+Public SHF_Ref                  'Soil heat flux - HFP01 reference (Diff 1)
+Public SHF_ch2                  'Soil heat flux - simple plate (Diff 2)
+Public SHF_ch3                  'Soil heat flux - simple plate (Diff 3)
+Public SHF_ch4                  'Soil heat flux - simple plate (Diff 4)
+Public SHF_ch5                  'Soil heat flux - simple plate (Diff 5)
+Public SHF_ch6                  'Soil heat flux - simple plate (Diff 6)
+Public SHF_ch7                  'Soil heat flux - simple plate (Diff 7)
 Public SHF_Avg                  'Average of all 7 plates
-Units SHF_A   = W/m^2
-Units SHF_B   = W/m^2
-Units SHF_C   = W/m^2
 Units SHF_Ref = W/m^2
-Units SHF_D   = W/m^2
-Units SHF_E   = W/m^2
-Units SHF_F   = W/m^2
+Units SHF_ch2 = W/m^2
+Units SHF_ch3 = W/m^2
+Units SHF_ch4 = W/m^2
+Units SHF_ch5 = W/m^2
+Units SHF_ch6 = W/m^2
+Units SHF_ch7 = W/m^2
 Units SHF_Avg = W/m^2
 
 ' ---- 5TM Soil Moisture & Temperature ----
@@ -206,27 +202,27 @@ DataTable(Table_30m, True, -1)
   StdDev(1, Rn,    IEEE4, False)
 
   ' -- Soil Heat Flux: individual plates (Avg, Min, Max) --
-  Average(1, SHF_A,   IEEE4, False)
-  Average(1, SHF_B,   IEEE4, False)
-  Average(1, SHF_C,   IEEE4, False)
   Average(1, SHF_Ref, IEEE4, False)
-  Average(1, SHF_D,   IEEE4, False)
-  Average(1, SHF_E,   IEEE4, False)
-  Average(1, SHF_F,   IEEE4, False)
-  Minimum(1, SHF_A,   IEEE4, False, False)
-  Maximum(1, SHF_A,   IEEE4, False, False)
-  Minimum(1, SHF_B,   IEEE4, False, False)
-  Maximum(1, SHF_B,   IEEE4, False, False)
-  Minimum(1, SHF_C,   IEEE4, False, False)
-  Maximum(1, SHF_C,   IEEE4, False, False)
+  Average(1, SHF_ch2, IEEE4, False)
+  Average(1, SHF_ch3, IEEE4, False)
+  Average(1, SHF_ch4, IEEE4, False)
+  Average(1, SHF_ch5, IEEE4, False)
+  Average(1, SHF_ch6, IEEE4, False)
+  Average(1, SHF_ch7, IEEE4, False)
   Minimum(1, SHF_Ref, IEEE4, False, False)
   Maximum(1, SHF_Ref, IEEE4, False, False)
-  Minimum(1, SHF_D,   IEEE4, False, False)
-  Maximum(1, SHF_D,   IEEE4, False, False)
-  Minimum(1, SHF_E,   IEEE4, False, False)
-  Maximum(1, SHF_E,   IEEE4, False, False)
-  Minimum(1, SHF_F,   IEEE4, False, False)
-  Maximum(1, SHF_F,   IEEE4, False, False)
+  Minimum(1, SHF_ch2, IEEE4, False, False)
+  Maximum(1, SHF_ch2, IEEE4, False, False)
+  Minimum(1, SHF_ch3, IEEE4, False, False)
+  Maximum(1, SHF_ch3, IEEE4, False, False)
+  Minimum(1, SHF_ch4, IEEE4, False, False)
+  Maximum(1, SHF_ch4, IEEE4, False, False)
+  Minimum(1, SHF_ch5, IEEE4, False, False)
+  Maximum(1, SHF_ch5, IEEE4, False, False)
+  Minimum(1, SHF_ch6, IEEE4, False, False)
+  Maximum(1, SHF_ch6, IEEE4, False, False)
+  Minimum(1, SHF_ch7, IEEE4, False, False)
+  Maximum(1, SHF_ch7, IEEE4, False, False)
 
   ' -- Soil Heat Flux: 7-plate average --
   Average(1, SHF_Avg, IEEE4, False)
@@ -265,6 +261,14 @@ BeginProg
   ModemOnMin = 5
   ModemInterval = 30
 
+  Mult_SHF_Ref = 15.75051       'HFP01 manufacturer calibration [W m-2 / mV]
+  Mult_ch2     = 7.0            '<── CHANGE: ch2 calibration [W m-2 / mV]
+  Mult_ch3     = 7.0            '<── CHANGE: ch3 calibration [W m-2 / mV]
+  Mult_ch4     = 7.0            '<── CHANGE: ch4 calibration [W m-2 / mV]
+  Mult_ch5     = 7.0            '<── CHANGE: ch5 calibration [W m-2 / mV]
+  Mult_ch6     = 7.0            '<── CHANGE: ch6 calibration [W m-2 / mV]
+  Mult_ch7     = 7.0            '<── CHANGE: ch7 calibration [W m-2 / mV]
+
   SW12(SW12_1, ModemPwr_OFF, 0)            'turn off modem
   Scan(10, Sec, 1, 0)
 
@@ -280,18 +284,24 @@ BeginProg
       SDI12Recorder(SWalbedo,   C1, "1", "M4!", 1, 0, -1)
 
       '--- Soil Heat Flux Plates: sampled every 10 minutes ---
-      '    Diff 1-3: simple plates A-C
-      '    Diff 4:   HFP01 reference plate
-      '    Diff 5-7: simple plates D-F
+      '    Diff 1:   HFP01 reference plate
+      '    Diff 2-7: simple plates ch2-ch7
       If TimeIntoInterval(0, 10, Min) Then
-        VoltDiff(SHF_A,   1, mV200, 1, True, 0, 60, Mult_SHF_A,   0)  'Diff Ch 1
-        VoltDiff(SHF_B,   1, mV200, 2, True, 0, 60, Mult_SHF_B,   0)  'Diff Ch 2
-        VoltDiff(SHF_C,   1, mV200, 3, True, 0, 60, Mult_SHF_C,   0)  'Diff Ch 3
-        VoltDiff(SHF_Ref, 1, mV200, 4, True, 0, 60, Mult_SHF_Ref, 0)  'Diff Ch 4 (HFP01)
-        VoltDiff(SHF_D,   1, mV200, 5, True, 0, 60, Mult_SHF_D,   0)  'Diff Ch 5
-        VoltDiff(SHF_E,   1, mV200, 6, True, 0, 60, Mult_SHF_E,   0)  'Diff Ch 6
-        VoltDiff(SHF_F,   1, mV200, 7, True, 0, 60, Mult_SHF_F,   0)  'Diff Ch 7
-        SHF_Avg = (SHF_A + SHF_B + SHF_C + SHF_Ref + SHF_D + SHF_E + SHF_F) / 7
+        VoltDiff(SHF_Ref, 1, mV200, 1, True, 0, 60, 1, 0)
+        SHF_Ref = SHF_Ref * Mult_SHF_Ref                               'Diff Ch 1 (HFP01)
+        VoltDiff(SHF_ch2, 1, mV200, 2, True, 0, 60, 1, 0)
+        SHF_ch2 = SHF_ch2 * Mult_ch2                                   'Diff Ch 2
+        VoltDiff(SHF_ch3, 1, mV200, 3, True, 0, 60, 1, 0)
+        SHF_ch3 = SHF_ch3 * Mult_ch3                                   'Diff Ch 3
+        VoltDiff(SHF_ch4, 1, mV200, 4, True, 0, 60, 1, 0)
+        SHF_ch4 = SHF_ch4 * Mult_ch4                                   'Diff Ch 4
+        VoltDiff(SHF_ch5, 1, mV200, 5, True, 0, 60, 1, 0)
+        SHF_ch5 = SHF_ch5 * Mult_ch5                                   'Diff Ch 5
+        VoltDiff(SHF_ch6, 1, mV200, 6, True, 0, 60, 1, 0)
+        SHF_ch6 = SHF_ch6 * Mult_ch6                                   'Diff Ch 6
+        VoltDiff(SHF_ch7, 1, mV200, 7, True, 0, 60, 1, 0)
+        SHF_ch7 = SHF_ch7 * Mult_ch7                                   'Diff Ch 7
+        SHF_Avg = (SHF_Ref + SHF_ch2 + SHF_ch3 + SHF_ch4 + SHF_ch5 + SHF_ch6 + SHF_ch7) / 7
       EndIf
 
       '--- 5TM: sampled every 10 minutes ---
