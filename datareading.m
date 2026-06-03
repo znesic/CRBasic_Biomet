@@ -56,5 +56,5 @@ subplot(3,1,2)
 plot(tv, dataOut.rh_l, 'b-');
 ylabel('%'); title('Relative Humidity'); grid on;
 subplot(3,1,3)
-plot(tv, dataOut.vpd_l, 'g-');
+plot(tv, dataOut.vpd_l, 'm-');
 ylabel('kPa'); title('VPD'); grid on;
