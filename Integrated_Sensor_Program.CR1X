@@ -261,13 +261,14 @@ BeginProg
   ModemOnMin = 5
   ModemInterval = 30
 
-  Mult_SHF_Ref = 15.75051       'HFP01 manufacturer calibration [W m-2 / mV]
-  Mult_ch2     = 7.0            '<── CHANGE: ch2 calibration [W m-2 / mV]
-  Mult_ch3     = 7.0            '<── CHANGE: ch3 calibration [W m-2 / mV]
-  Mult_ch4     = 7.0            '<── CHANGE: ch4 calibration [W m-2 / mV]
-  Mult_ch5     = 7.0            '<── CHANGE: ch5 calibration [W m-2 / mV]
-  Mult_ch6     = 7.0            '<── CHANGE: ch6 calibration [W m-2 / mV]
-  Mult_ch7     = 7.0            '<── CHANGE: ch7 calibration [W m-2 / mV]
+  Mult_SHF_Ref = 15.75051       'HFP01 manufacturer calibration [W m-2 / mV] 
+  'All calibration starts at 7
+  Mult_ch2     = 5.581            '<── CHANGE: ch2 calibration [W m-2 / mV]
+  Mult_ch3     = 6.617           '<── CHANGE: ch3 calibration [W m-2 / mV]
+  Mult_ch4     = 6.123            '<── CHANGE: ch4 calibration [W m-2 / mV]
+  Mult_ch5     = 5.594            '<── CHANGE: ch5 calibration [W m-2 / mV]
+  Mult_ch6     = 6.174            '<── CHANGE: ch6 calibration [W m-2 / mV]
+  Mult_ch7     = 5.297            '<── CHANGE: ch7 calibration [W m-2 / mV]
 
   SW12(SW12_1, ModemPwr_OFF, 0)            'turn off modem
   Scan(10, Sec, 1, 0)
