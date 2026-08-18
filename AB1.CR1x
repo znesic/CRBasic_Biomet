@@ -1,0 +1,66 @@
+'=============================================
+' ABSystem — LI-710 Data Collection Test
+' Datalogger: CR1000Xe
+' Author: Shelly (Xuanyu Bao)
+' Date: July 2026
+'=============================================
+
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = Deg C
+
+' ---- LI-710 (SDI-12 Address 0, Port C1) ----
+Public LI710A(9)
+Alias LI710A(1) = et_l
+Alias LI710A(2) = le_l
+Alias LI710A(3) = h_l
+Alias LI710A(4) = vpd_l
+Alias LI710A(5) = pa_l
+Alias LI710A(6) = ta_l
+Alias LI710A(7) = rh_l
+Alias LI710A(8) = seq_l
+Alias LI710A(9) = diag_l
+Units et_l   = mm
+Units le_l   = W/m^2
+Units h_l    = W/m^2
+Units vpd_l  = kPa
+Units pa_l   = kPa
+Units ta_l   = C
+Units rh_l   = %
+Units seq_l  = count
+Units diag_l = Dimensionless
+
+Public LI710B(9)
+Public LI710C(8)
+Public LI710D(8)
+Public LI710E(3)
+
+DataTable(ABSystem_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+  Sample(9, LI710A, IEEE4)
+  Sample(9, LI710B, IEEE4)
+  Sample(8, LI710C, IEEE4)
+  Sample(8, LI710D, IEEE4)
+  Sample(3, LI710E, IEEE4)
+  Average(1, BattV,   FP2, False)
+  Average(1, PTemp_C, FP2, False)
+EndTable
+
+BeginProg
+  Scan(10, Sec, 1, 0)
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    If TimeIntoInterval(0, 30, Min) Then
+      SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+      SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+      SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+      SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+      SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+      SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+    EndIf
+
+    CallTable ABSystem_30m
+  NextScan
+EndProg
