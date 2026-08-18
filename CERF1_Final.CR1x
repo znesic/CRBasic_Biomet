@@ -1,0 +1,352 @@
+'=============================================
+' Integrated Sensor Program v2
+' Datalogger: CR1000X / CR1000Xe
+' Author: Shelly (Xuanyu Bao)
+' Date: June 2026
+'
+' Program overview:
+'   Main scan runs every 10 seconds.
+'   All sensors feed into one output table:
+'
+'   Table_30m - 30-min unified output
+'   -----------------------------------------------
+'   SN-500 Net Radiometer
+'     - SDI-12 Address 1, Port C1
+'     - Sampled every 10 sec via M! command
+'     - 180 data points per 30-min window
+'     - Outputs: Avg, Min, Max, StdDev
+'
+'   Soil Heat Flux Plates (x3)
+'     - SHF_ch2..SHF_ch4: simple plates on Diff 2-4
+'     - All sampled every 10 min via VoltDiff
+'     - Outputs: Avg, Min, Max
+'
+'   5TM Soil Moisture & Temperature
+'     - SDI-12 Address G, Port C1
+'     - Sampled every 10 min
+'     - Outputs: Avg, Min, Max
+'
+'   LI-710 Evapotranspiration Sensor
+'     - SDI-12 Address 0, Port C1
+'     - Triggered every 30 min via XT! command
+'     - Outputs: Sample of all 5 data groups
+'
+'   RM Young 05103 Wind Monitor
+'     - Wind Speed: P1 (Low Level AC)
+'     - Wind Direction: SE1 + VX1
+'     - Sampled every 10 sec
+'     - Outputs: WindVector, Avg, Max, StdDev
+'
+'   TR-525USW Tipping Bucket Rain Gauge
+'     - P2 (Switch Closure)
+'     - Sampled every 10 sec
+'     - Outputs: 30-min total (mm)
+'
+' Wiring:
+'   C1:       SN-500 SDI-12 data (Address 1)
+'             LI-710 SDI-12 data (Address 0)
+'             5TM SDI-12 data (Address G)
+'   DIFF2 H/L: SHF_ch2 (simple plate)
+'   DIFF3 H/L: SHF_ch3 (simple plate)
+'   DIFF4 H/L: SHF_ch4 (simple plate)
+'   P1:       05103 Wind Speed (Red)
+'   P2:       TR-525USW Rain Gauge signal (Red→P2, Black→⏚)
+'   SE1:      05103 Wind Direction signal (Green)
+'   VX1:      05103 Wind Direction excitation (Blue)
+'   ⏚:        05103 Black, White, Shield; Rain gauge Black, White
+'=============================================
+
+
+'===============
+' Variables
+'===============
+
+' ---- Datalogger housekeeping ----
+Public BattV
+Public PTemp_C
+Units BattV = Volts
+Units PTemp_C = Deg C
+
+' ---- Modem Power Control ----
+Public ModemOnMin As Long
+Public ModemInterval As Long
+Public ModemPwr_OFF As Boolean
+Public ModemOverride As Boolean  'open modem when override is True, regardless of time
+Public ModemOverrideTimer As Long
+Public ModemOverrideMax As Long
+Public RunScan As Boolean      'run the main program when set to true
+
+' ---- SN-500 Net Radiometer ----
+Public SN500_M(4)
+Alias SN500_M(1) = SWin
+Alias SN500_M(2) = SWout
+Alias SN500_M(3) = LWin
+Alias SN500_M(4) = LWout
+Units SWin = W/m^2
+Units SWout = W/m^2
+Units LWin = W/m^2
+Units LWout = W/m^2
+
+Public SN500_M1(3)
+Alias SN500_M1(1) = SWnet
+Alias SN500_M1(2) = LWnet
+Alias SN500_M1(3) = Rn
+Units SWnet = W/m^2
+Units LWnet = W/m^2
+Units Rn = W/m^2
+
+Public SWalbedo
+Units SWalbedo = unitless
+
+' ---- Soil Heat Flux Plates ----
+'
+'  ╔══════════════════════════════════════════════════════════════╗
+'  ║  CALIBRATION COEFFICIENTS — CHANGE THESE TO MATCH YOUR     ║
+'  ║  PLATES' ACTUAL CALIBRATION VALUES (units: W m-2 / mV)     ║
+'  ║                                                             ║
+'  ║  The multiplier converts the raw mV signal to W/m^2.       ║
+'  ║  Get each value from your Peltier cooler calibration        ║
+'  ║  (mV vs W/m^2 from reference plate).                       ║
+'  ║                                                             ║
+'  ║  Example: if slope = 7.9 W m-2 / mV, set Mult = 7.9       ║
+'  ╚══════════════════════════════════════════════════════════════╝
+'
+'  All Mult_ are Public — set defaults in BeginProg, editable live via PC400.
+'  VoltDiff uses Mult=1 (raw mV); conversion to W/m^2 done by manual multiply below.
+
+'  Diff Ch 2-4 — Simple plates
+Public Mult_ch2                 ' <── CHANGE: ch2 calibration [W m-2 / mV]
+Public Mult_ch3                 ' <── CHANGE: ch3 calibration [W m-2 / mV]
+Public Mult_ch4                 ' <── CHANGE: ch4 calibration [W m-2 / mV]
+
+Public SHF_ch2                  'Soil heat flux - simple plate (Diff 2)
+Public SHF_ch3                  'Soil heat flux - simple plate (Diff 3)
+Public SHF_ch4                  'Soil heat flux - simple plate (Diff 4)
+Public SHF_Avg                  'Average of 3 plates
+Units SHF_ch2 = W/m^2
+Units SHF_ch3 = W/m^2
+Units SHF_ch4 = W/m^2
+Units SHF_Avg = W/m^2
+
+' ---- 5TM Soil Moisture & Temperature ----
+Public SDI12_5TM(2)
+Alias SDI12_5TM(1) = Dielectric
+Alias SDI12_5TM(2) = SoilTemp_5TM
+Public VWC
+Units Dielectric    = unitless
+Units SoilTemp_5TM  = Deg C
+Units VWC           = m^3/m^3
+
+' ---- LI-710 Evapotranspiration Sensor ----
+Public LI710A(9)
+Alias LI710A(1) = et_l
+Alias LI710A(2) = le_l
+Alias LI710A(3) = h_l
+Alias LI710A(4) = vpd_l
+Alias LI710A(5) = pa_l
+Alias LI710A(6) = ta_l
+Alias LI710A(7) = rh_l
+Alias LI710A(8) = seq_l
+Alias LI710A(9) = diag_l
+Units et_l   = mm
+Units le_l   = W/m^2
+Units h_l    = W/m^2
+Units vpd_l  = kPa
+Units pa_l   = kPa
+Units ta_l   = C
+Units rh_l   = %
+Units seq_l  = count
+Units diag_l = Dimensionless
+
+Public LI710B(9)
+Public LI710C(8)
+Public LI710D(8)
+Public LI710E(3)
+
+' ---- 05103 Wind Monitor ----
+Public WS_ms
+Public WDir_raw
+Units WS_ms = m/s
+Units WDir_raw = degrees
+
+' ---- TR-525USW Rain Gauge ----
+Public Rain_mm
+Units Rain_mm = mm
+
+
+'===============
+' Data Tables
+'===============
+
+DataTable(Table_30m, True, -1)
+  DataInterval(0, 30, Min, 10)
+
+  ' -- SN-500: Averages --
+  Average(1, SWin,     IEEE4, False)
+  Average(1, SWout,    IEEE4, False)
+  Average(1, LWin,     IEEE4, False)
+  Average(1, LWout,    IEEE4, False)
+  Average(1, SWnet,    IEEE4, False)
+  Average(1, LWnet,    IEEE4, False)
+  Average(1, Rn,       IEEE4, False)
+  Average(1, SWalbedo, IEEE4, False)
+
+  ' -- SN-500: Min/Max --
+  Minimum(1, SWin,  IEEE4, False, False)
+  Maximum(1, SWin,  IEEE4, False, False)
+  Minimum(1, SWout, IEEE4, False, False)
+  Maximum(1, SWout, IEEE4, False, False)
+  Minimum(1, LWin,  IEEE4, False, False)
+  Maximum(1, LWin,  IEEE4, False, False)
+  Minimum(1, LWout, IEEE4, False, False)
+  Maximum(1, LWout, IEEE4, False, False)
+  Minimum(1, Rn,    IEEE4, False, False)
+  Maximum(1, Rn,    IEEE4, False, False)
+
+  ' -- SN-500: Standard Deviation --
+  StdDev(1, SWin,  IEEE4, False)
+  StdDev(1, SWout, IEEE4, False)
+  StdDev(1, LWin,  IEEE4, False)
+  StdDev(1, LWout, IEEE4, False)
+  StdDev(1, Rn,    IEEE4, False)
+
+  ' -- Soil Heat Flux: individual plates (Avg, Min, Max) --
+  Average(1, SHF_ch2, IEEE4, False)
+  Average(1, SHF_ch3, IEEE4, False)
+  Average(1, SHF_ch4, IEEE4, False)
+  Minimum(1, SHF_ch2, IEEE4, False, False)
+  Maximum(1, SHF_ch2, IEEE4, False, False)
+  Minimum(1, SHF_ch3, IEEE4, False, False)
+  Maximum(1, SHF_ch3, IEEE4, False, False)
+  Minimum(1, SHF_ch4, IEEE4, False, False)
+  Maximum(1, SHF_ch4, IEEE4, False, False)
+
+  ' -- Soil Heat Flux: 3-plate average --
+  Average(1, SHF_Avg, IEEE4, False)
+
+  ' -- 5TM: Avg, Min, Max, StdDev --
+  Average(1, VWC,          IEEE4, False)
+  Average(1, SoilTemp_5TM, IEEE4, False)
+  Average(1, Dielectric,   IEEE4, False)
+  Minimum(1, VWC,          IEEE4, False, False)
+  Maximum(1, VWC,          IEEE4, False, False)
+  StdDev(1,  VWC,          IEEE4, False)
+
+  ' -- LI-710: all 5 data groups (instantaneous sample) --
+  Sample(9, LI710A, IEEE4)
+  Sample(9, LI710B, IEEE4)
+  Sample(8, LI710C, IEEE4)
+  Sample(8, LI710D, IEEE4)
+  Sample(3, LI710E, IEEE4)
+
+  ' -- Wind: vector mean, avg, max, stddev --
+  WindVector(1, WS_ms, WDir_raw, IEEE4, False, 0, 0, 0)
+  Average(1, WS_ms, IEEE4, False)
+  Maximum(1, WS_ms, IEEE4, False, False)
+  StdDev(1, WS_ms, IEEE4, False)
+
+  ' -- Rain: 30-min total --
+  Totalize(1, Rain_mm, IEEE4, False)
+
+  ' -- Datalogger housekeeping --
+  Average(1, BattV,    FP2, False)
+  Average(1, PTemp_C,  FP2, False)
+  Minimum(1, BattV,    FP2, False, False)
+
+EndTable
+
+
+'===============
+' Main Program
+'===============
+BeginProg
+  RunScan = False               'don't run scan until setup is complete
+  ModemPwr_OFF = False
+  ModemOverride = True
+  ModemOverrideTimer = 0
+  ModemOverrideMax = 10800      'max override time 3 hours (10800 sec)
+  ModemOnMin = 5
+  ModemInterval = 30
+
+  Mult_ch2     = 5.317              '<── CHANGE: ch2 calibration [W m-2 / mV]
+  Mult_ch3     = 7.028              '<── CHANGE: ch3 calibration [W m-2 / mV]
+  Mult_ch4     = 5.669              '<── CHANGE: ch4 calibration [W m-2 / mV]
+
+  SW12(SW12_1, ModemPwr_OFF, 0)            'turn off modem
+  Scan(10, Sec, 1, 0)
+
+    '--- Datalogger housekeeping ---
+    Battery(BattV)
+    PanelTemp(PTemp_C, 60)
+
+    If RunScan Then
+
+      '--- SN-500: sample every 10 sec via M! command ---
+      SDI12Recorder(SN500_M(),  C1, "1", "M!",  1, 0, -1)
+      SDI12Recorder(SN500_M1(), C1, "1", "M1!", 1, 0, -1)
+      SDI12Recorder(SWalbedo,   C1, "1", "M4!", 1, 0, -1)
+
+      '--- 05103 Wind Speed: Low Level AC on P1 ---
+      PulseCount(WS_ms, 1, P1, 5, 1, 0.0980, 0)
+
+      '--- 05103 Wind Direction: half bridge on SE1, excitation VX1 ---
+      BrHalf(WDir_raw, 1, mV5000, 1, VX1, 1, 2500, True, 20000, 60, 355, 0)
+      If WDir_raw >= 355 OR WDir_raw < 0 Then WDir_raw = 0
+
+      '--- TR-525USW Rain Gauge: switch closure (pull-up) on P2 ---
+      PulseCount(Rain_mm, 1, P2, 1, 0, 0.254, 0)
+
+      '--- Soil Heat Flux Plates: sampled every 10 minutes ---
+      '    Diff 2-4: simple plates ch2-ch4
+      If TimeIntoInterval(0, 10, Min) Then
+        VoltDiff(SHF_ch2, 1, mv1000, 2, True, 0, 60, 1, 0)
+        SHF_ch2 = SHF_ch2 * Mult_ch2                                   'Diff Ch 2
+        VoltDiff(SHF_ch3, 1, mv1000, 3, True, 0, 60, 1, 0)
+        SHF_ch3 = SHF_ch3 * Mult_ch3                                   'Diff Ch 3
+        VoltDiff(SHF_ch4, 1, mv1000, 4, True, 0, 60, 1, 0)
+        SHF_ch4 = SHF_ch4 * Mult_ch4                                   'Diff Ch 4
+        SHF_Avg = (SHF_ch2 + SHF_ch3 + SHF_ch4) / 3
+      EndIf
+
+      '--- 5TM: sampled every 10 minutes ---
+      If TimeIntoInterval(0, 10, Min) Then
+        SDI12Recorder(SDI12_5TM(), C1, "G", "M!", 1.0, 0, -1)
+        VWC = 4.3E-6*Dielectric^3 - 5.5E-4*Dielectric^2 + 2.92E-2*Dielectric - 5.3E-2
+      EndIf
+
+      '--- LI-710: triggered every 30 minutes ---
+      If TimeIntoInterval(0, 30, Min) Then
+        SDI12Recorder(LI710A, C1, 0, "XT!", 1.0, 0, -1)
+        SDI12Recorder(LI710A, C1, 0, "M0!", 1.0, 0, -1)
+        SDI12Recorder(LI710B, C1, 0, "M1!", 1.0, 0, -1)
+        SDI12Recorder(LI710C, C1, 0, "M2!", 1.0, 0, -1)
+        SDI12Recorder(LI710D, C1, 0, "M3!", 1.0, 0, -1)
+        SDI12Recorder(LI710E, C1, 0, "M4!", 1.0, 0, -1)
+      EndIf
+
+    EndIf
+
+    '--- Modem Power Control via SW12 ---
+    If ModemOverride Then
+      ModemPwr_OFF = False
+      ModemOverrideTimer = ModemOverrideTimer + 10
+      If ModemOverrideTimer >= ModemOverrideMax Then
+        ModemPwr_OFF = True
+        ModemOverride = False
+        ModemOverrideTimer = 0
+      EndIf
+    Else
+      If TimeIntoInterval(0, ModemInterval, Min) Then
+        ModemPwr_OFF = False
+      EndIf
+      If TimeIntoInterval(ModemOnMin, ModemInterval, Min) Then
+        ModemPwr_OFF = True
+      EndIf
+    EndIf
+
+    '--- Output to tables ---
+    CallTable Table_30m
+    SW12(SW12_1, ModemPwr_OFF, 0)
+
+  NextScan
+EndProg
